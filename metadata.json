@@ -1,0 +1,6 @@
+{
+  "name": "Meridian Signal",
+  "description": "Live market data analyzer with multi-indicator technical confluence for identifying long and short trade entries, stop-loss and take-profit levels, multi-asset scanning, and historical backtesting.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
