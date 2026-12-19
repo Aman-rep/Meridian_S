@@ -20,6 +20,11 @@ import {
   verifyBridgeSecret,
 } from './server/broker';
 import { MERIDIAN_BRIDGE_MQ5 } from './server/mt5EaTemplate';
+import {
+  getAutoTraderStatus,
+  runAutoTraderCycle,
+  updateAutoTraderConfig,
+} from './server/autoTrader';
 
 dotenv.config();
 
@@ -114,40 +119,62 @@ async function startServer() {
     }
   });
 
-  app.post('/api/broker/exness/order', async (req, res) => {
-    // Reject cross-origin browser requests if Origin header is present
+  const verifySameOrigin = (req: express.Request, res: express.Response): boolean => {
     const origin = req.headers.origin;
-    if (typeof origin === 'string' && origin.trim()) {
-      const forwardedHost =
-        typeof req.headers['x-forwarded-host'] === 'string'
-          ? req.headers['x-forwarded-host'].split(',')[0].trim()
-          : '';
-      const host = forwardedHost || (typeof req.headers.host === 'string' ? req.headers.host : '');
-      try {
-        const originHost = new URL(origin).host;
-        if (host && originHost !== host) {
-          res.status(403).json({
-            ok: false,
-            orderId: null,
-            stringCode: 'ORIGIN_MISMATCH',
-            message: 'Cross-origin order requests are not permitted.',
-          });
-          return;
-        }
-      } catch {
+    if (typeof origin !== 'string' || !origin.trim()) return true;
+    const forwardedHost =
+      typeof req.headers['x-forwarded-host'] === 'string'
+        ? req.headers['x-forwarded-host'].split(',')[0].trim()
+        : '';
+    const host = forwardedHost || (typeof req.headers.host === 'string' ? req.headers.host : '');
+    try {
+      const originHost = new URL(origin).host;
+      if (host && originHost !== host) {
         res.status(403).json({
           ok: false,
           orderId: null,
-          stringCode: 'INVALID_ORIGIN',
-          message: 'Invalid request origin.',
+          stringCode: 'ORIGIN_MISMATCH',
+          message: 'Cross-origin requests are not permitted.',
         });
-        return;
+        return false;
       }
+      return true;
+    } catch {
+      res.status(403).json({
+        ok: false,
+        orderId: null,
+        stringCode: 'INVALID_ORIGIN',
+        message: 'Invalid request origin.',
+      });
+      return false;
     }
+  };
+
+  app.post('/api/broker/exness/order', async (req, res) => {
+    if (!verifySameOrigin(req, res)) return;
 
     const { status, result } = await placeExnessOrder(req.body);
     res.setHeader('Cache-Control', 'no-store');
     res.status(status).json(result);
+  });
+
+  app.get('/api/broker/exness/autotrader', (_req, res) => {
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(getAutoTraderStatus());
+  });
+
+  app.post('/api/broker/exness/autotrader', async (req, res) => {
+    if (!verifySameOrigin(req, res)) return;
+    const { status, data } = await updateAutoTraderConfig(req.body);
+    res.setHeader('Cache-Control', 'no-store');
+    res.status(status).json(data);
+  });
+
+  app.post('/api/broker/exness/autotrader/scan', async (req, res) => {
+    if (!verifySameOrigin(req, res)) return;
+    const data = await runAutoTraderCycle(true);
+    res.setHeader('Cache-Control', 'no-store');
+    res.json(data);
   });
 
   app.get('/api/broker/exness/order/:id', (req, res) => {

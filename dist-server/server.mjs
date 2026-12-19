@@ -2596,8 +2596,43 @@ var ALLOWED_METAAPI_REGIONS = /* @__PURE__ */ new Set([
   "singapore-b",
   "vint-hill-b"
 ]);
+var EXNESS_SYMBOL_MAP = {
+  "BTC-USD": "BTCUSD",
+  "ETH-USD": "ETHUSD",
+  "SOL-USD": "SOLUSD",
+  "XRP-USD": "XRPUSD",
+  "LINK-USD": "LINKUSD",
+  "AVAX-USD": "AVAXUSD",
+  "ADA-USD": "ADAUSD",
+  "DOGE-USD": "DOGEUSD",
+  "BNB-USD": "BNBUSD",
+  "EURUSD=X": "EURUSD",
+  "GBPUSD=X": "GBPUSD",
+  "USDJPY=X": "USDJPY",
+  "AUDUSD=X": "AUDUSD",
+  "USDCAD=X": "USDCAD",
+  "USDCHF=X": "USDCHF",
+  "GC=F": "XAUUSD",
+  "GOLD": "XAUUSD",
+  "SI=F": "XAGUSD",
+  "CL=F": "USOIL",
+  "SPY": "US500",
+  "QQQ": "USTEC"
+};
 var VALID_SYMBOL_REGEX = /^[A-Z0-9._-]{3,16}$/;
 var VALID_ACCOUNT_ID_REGEX = /^[a-fA-F0-9-]{8,64}$/;
+function mapToExnessSymbol(rawSymbol) {
+  const cleaned = rawSymbol.trim().toUpperCase();
+  if (!cleaned) return "";
+  if (EXNESS_SYMBOL_MAP[cleaned]) {
+    return EXNESS_SYMBOL_MAP[cleaned];
+  }
+  const stripped = cleaned.replace(/=X$/, "").replace(/=F$/, "").replace(/[^A-Z0-9._-]/g, "");
+  if (/^[A-Z0-9]+-[A-Z0-9]+$/.test(stripped)) {
+    return stripped.replace("-", "");
+  }
+  return stripped;
+}
 function isValidBrokerSymbol(symbol) {
   return VALID_SYMBOL_REGEX.test(symbol.trim().toUpperCase());
 }
@@ -2671,6 +2706,11 @@ function validateOrderRequest(input) {
       confirmed: true
     }
   };
+}
+function clampLotSize(value) {
+  if (!Number.isFinite(value) || value < 0.01) return 0.01;
+  if (value > 50) return 50;
+  return Math.round(value * 100) / 100;
 }
 function finiteOr(value, fallback = 0) {
   const n = Number(value);
@@ -3758,6 +3798,563 @@ void OnTimer()
 //+------------------------------------------------------------------+
 `;
 
+// server/autoTrader.ts
+import crypto2 from "crypto";
+
+// src/lib/autoTrader.ts
+var AUTO_TRADER_TIMEFRAMES = ["15m", "1h", "4h", "1d"];
+var AUTO_TRADER_PRESETS = ["balanced", "trend", "mean_reversion"];
+var DEFAULT_AUTO_TRADER_SYMBOLS = ["BTC-USD", "ETH-USD", "GC=F", "EURUSD=X"];
+var DEFAULT_AUTO_TRADER_CONFIG = {
+  enabled: false,
+  symbols: [...DEFAULT_AUTO_TRADER_SYMBOLS],
+  timeframe: "1h",
+  preset: "balanced",
+  useOptimalSlTp: true,
+  minScore: 35,
+  riskPercent: 0.05,
+  // 0.05% near-zero account risk per trade
+  maxLots: 0.05,
+  maxOpenPositions: 2,
+  maxDailyLossPercent: 0.5,
+  cooldownMinutes: 30
+};
+function clampNumber(value, min, max, fallback, decimals = 2) {
+  const num = Number(value);
+  if (!Number.isFinite(num)) return fallback;
+  const clamped = Math.max(min, Math.min(max, num));
+  const factor = Math.pow(10, decimals);
+  return Math.round(clamped * factor) / factor;
+}
+function validateAutoTraderConfig(input, current = DEFAULT_AUTO_TRADER_CONFIG) {
+  if (!input || typeof input !== "object") {
+    return { ok: false, error: "Auto-Trader payload must be a JSON object." };
+  }
+  const raw = input;
+  const enabled = typeof raw.enabled === "boolean" ? raw.enabled : current.enabled;
+  if (enabled && !current.enabled && raw.confirmed !== true) {
+    return {
+      ok: false,
+      error: "Explicit confirmation is required before arming automated trading."
+    };
+  }
+  let symbols = current.symbols;
+  if (Array.isArray(raw.symbols)) {
+    const cleaned = Array.from(
+      new Set(
+        raw.symbols.filter((s) => typeof s === "string").map((s) => s.trim().toUpperCase()).filter((s) => isValidBrokerSymbol(s) || /^[A-Z0-9.=_-]{2,16}$/.test(s))
+      )
+    ).slice(0, 8);
+    if (cleaned.length === 0) {
+      return { ok: false, error: "Select at least one market symbol for Auto-Trader." };
+    }
+    symbols = cleaned;
+  }
+  const timeframe = typeof raw.timeframe === "string" && AUTO_TRADER_TIMEFRAMES.includes(raw.timeframe) ? raw.timeframe : current.timeframe;
+  const preset = typeof raw.preset === "string" && AUTO_TRADER_PRESETS.includes(raw.preset) ? raw.preset : current.preset;
+  const useOptimalSlTp = typeof raw.useOptimalSlTp === "boolean" ? raw.useOptimalSlTp : current.useOptimalSlTp;
+  const riskPercent = clampNumber(raw.riskPercent, 0.01, 0.5, current.riskPercent, 2);
+  const maxLots = clampNumber(raw.maxLots, 0.01, 1, current.maxLots, 2);
+  const minScore = Math.round(clampNumber(raw.minScore, 25, 80, current.minScore, 0));
+  const maxOpenPositions = Math.round(
+    clampNumber(raw.maxOpenPositions, 1, 5, current.maxOpenPositions, 0)
+  );
+  const maxDailyLossPercent = clampNumber(
+    raw.maxDailyLossPercent,
+    0.1,
+    2,
+    current.maxDailyLossPercent,
+    2
+  );
+  const cooldownMinutes = Math.round(
+    clampNumber(raw.cooldownMinutes, 5, 240, current.cooldownMinutes, 0)
+  );
+  return {
+    ok: true,
+    config: {
+      enabled,
+      symbols,
+      timeframe,
+      preset,
+      useOptimalSlTp,
+      minScore,
+      riskPercent,
+      maxLots,
+      maxOpenPositions,
+      maxDailyLossPercent,
+      cooldownMinutes
+    }
+  };
+}
+function estimateContractUnitsPerLot(exnessSymbol, price) {
+  const sym = exnessSymbol.trim().toUpperCase();
+  if (sym.startsWith("XAU")) return 100;
+  if (sym.startsWith("XAG")) return 5e3;
+  if (sym.startsWith("USOIL")) return 1e3;
+  if (sym.endsWith("JPY") && sym.length <= 7 && price > 10) {
+    return 1e5 / price;
+  }
+  if (/^(EUR|GBP|AUD|NZD|USD|CHF|CAD){2}/.test(sym) && sym.length <= 7) {
+    return 1e5;
+  }
+  return 1;
+}
+function computeNearZeroLotSize(params) {
+  const safeEquity = Math.max(0, params.equity);
+  const safeRiskPct = clampNumber(params.riskPercent, 0.01, 0.5, 0.05, 2);
+  const safeMaxLots = clampNumber(params.maxLots, 0.01, 1, 0.05, 2);
+  const riskDollars = safeEquity * (safeRiskPct / 100);
+  const stopDistance = Math.abs(params.entryPrice - params.stopLoss);
+  if (safeEquity <= 0 || stopDistance <= 0 || riskDollars <= 0) {
+    return {
+      volume: 0.01,
+      riskDollars: 0,
+      estimatedStopRiskDollars: 0,
+      estimatedRiskPct: 0
+    };
+  }
+  const unitsPerLot = estimateContractUnitsPerLot(params.exnessSymbol, params.entryPrice);
+  const lossPerLot = stopDistance * unitsPerLot;
+  const rawLots = lossPerLot > 0 ? riskDollars / lossPerLot : 0.01;
+  const floored = Math.floor(rawLots * 100) / 100;
+  const volume = Math.min(safeMaxLots, clampLotSize(floored));
+  const estimatedStopRiskDollars = volume * lossPerLot;
+  const estimatedRiskPct = safeEquity > 0 ? estimatedStopRiskDollars / safeEquity * 100 : 0;
+  return {
+    volume,
+    riskDollars: Math.round(riskDollars * 100) / 100,
+    estimatedStopRiskDollars: Math.round(estimatedStopRiskDollars * 100) / 100,
+    estimatedRiskPct: Math.round(estimatedRiskPct * 1e3) / 1e3
+  };
+}
+function symbolMatchesPosition(appSymbol, brokerPositionSymbol) {
+  const mapped = mapToExnessSymbol(appSymbol).toUpperCase();
+  const pos = brokerPositionSymbol.trim().toUpperCase();
+  if (!mapped || !pos) return false;
+  if (pos === mapped) return true;
+  return pos === `${mapped}M` || pos === `${mapped}C` || pos.startsWith(`${mapped}.`);
+}
+function evaluateAutoTradeCandidate(params) {
+  const { symbol, analysis, equity, positions, config, lastOrderAtMs, nowMs } = params;
+  const exnessSymbol = mapToExnessSymbol(symbol);
+  if (analysis.action === "NEUTRAL") {
+    return {
+      execute: false,
+      exnessSymbol,
+      score: analysis.score,
+      reason: `Neutral signal (${analysis.score}) \u2014 waiting for directional setup.`
+    };
+  }
+  if (Math.abs(analysis.score) < config.minScore) {
+    return {
+      execute: false,
+      exnessSymbol,
+      score: analysis.score,
+      reason: `Score ${analysis.score > 0 ? "+" : ""}${analysis.score} below min threshold \xB1${config.minScore}.`
+    };
+  }
+  if (positions.length >= config.maxOpenPositions) {
+    return {
+      execute: false,
+      exnessSymbol,
+      score: analysis.score,
+      reason: `Max open positions cap reached (${positions.length}/${config.maxOpenPositions}).`
+    };
+  }
+  if (positions.some((p) => symbolMatchesPosition(symbol, p.symbol))) {
+    return {
+      execute: false,
+      exnessSymbol,
+      score: analysis.score,
+      reason: `Position already open for ${exnessSymbol}.`
+    };
+  }
+  if (lastOrderAtMs !== null && nowMs - lastOrderAtMs < config.cooldownMinutes * 6e4) {
+    const minsLeft = Math.ceil((config.cooldownMinutes * 6e4 - (nowMs - lastOrderAtMs)) / 6e4);
+    return {
+      execute: false,
+      exnessSymbol,
+      score: analysis.score,
+      reason: `Cooldown active (${minsLeft}m remaining).`
+    };
+  }
+  const plan = analysis.tradePlan;
+  if (!plan || plan.action === "NEUTRAL") {
+    return {
+      execute: false,
+      exnessSymbol,
+      score: analysis.score,
+      reason: "No active trade plan levels available."
+    };
+  }
+  const useOpt = config.useOptimalSlTp && analysis.optimalSlTp && analysis.optimalSlTp.projectedAction === analysis.action;
+  const entryPrice = plan.entryPrice;
+  const stopLoss = useOpt && analysis.optimalSlTp ? analysis.optimalSlTp.stopLoss : plan.stopLoss;
+  const takeProfit = useOpt && analysis.optimalSlTp ? analysis.optimalSlTp.takeProfit : plan.tp2;
+  const side = analysis.action === "LONG" ? "BUY" : "SELL";
+  if (side === "BUY" && !(stopLoss < entryPrice && entryPrice < takeProfit)) {
+    return {
+      execute: false,
+      exnessSymbol,
+      score: analysis.score,
+      reason: "Invalid LONG SL/TP price geometry."
+    };
+  }
+  if (side === "SELL" && !(takeProfit < entryPrice && entryPrice < stopLoss)) {
+    return {
+      execute: false,
+      exnessSymbol,
+      score: analysis.score,
+      reason: "Invalid SHORT SL/TP price geometry."
+    };
+  }
+  const sizing = computeNearZeroLotSize({
+    equity,
+    riskPercent: config.riskPercent,
+    entryPrice,
+    stopLoss,
+    maxLots: config.maxLots,
+    exnessSymbol
+  });
+  return {
+    execute: true,
+    side,
+    exnessSymbol,
+    volume: sizing.volume,
+    entryPrice,
+    stopLoss,
+    takeProfit,
+    score: analysis.score,
+    riskDollars: sizing.estimatedStopRiskDollars,
+    estimatedRiskPct: sizing.estimatedRiskPct,
+    reason: `${analysis.action} (${analysis.score > 0 ? "+" : ""}${analysis.score}) \xB7 ${useOpt ? "Best Win-Rate" : "Standard"} SL/TP \xB7 ~${sizing.estimatedRiskPct.toFixed(2)}% equity risk`
+  };
+}
+
+// server/autoTrader.ts
+var SCAN_INTERVAL_MS = 3e4;
+var MAX_LOGS = 25;
+function getUtcDayKey(nowMs) {
+  return new Date(nowMs).toISOString().slice(0, 10);
+}
+var runtime = {
+  config: { ...DEFAULT_AUTO_TRADER_CONFIG },
+  pausedByDailyLoss: false,
+  waitingForBroker: false,
+  lastScanAt: null,
+  nextScanAt: null,
+  dayKey: getUtcDayKey(Date.now()),
+  startingDayEquity: null,
+  lastKnownEquity: null,
+  tradesToday: 0,
+  lastOrderAtBySymbol: /* @__PURE__ */ new Map(),
+  logs: [],
+  timer: null,
+  scanning: false
+};
+function pushLog(entry, nowMs) {
+  const full = {
+    id: `at_${crypto2.randomBytes(4).toString("hex")}`,
+    time: new Date(nowMs).toISOString(),
+    ...entry
+  };
+  runtime.logs.unshift(full);
+  if (runtime.logs.length > MAX_LOGS) {
+    runtime.logs.length = MAX_LOGS;
+  }
+}
+function refreshDayCounters(nowMs, currentEquity) {
+  const today = getUtcDayKey(nowMs);
+  if (runtime.dayKey !== today) {
+    runtime.dayKey = today;
+    runtime.startingDayEquity = currentEquity;
+    runtime.tradesToday = 0;
+    runtime.pausedByDailyLoss = false;
+  } else if (runtime.startingDayEquity === null && currentEquity !== null) {
+    runtime.startingDayEquity = currentEquity;
+  }
+  if (currentEquity !== null) {
+    runtime.lastKnownEquity = currentEquity;
+  }
+}
+function computeDailyDrawdownPct() {
+  if (runtime.startingDayEquity === null || runtime.lastKnownEquity === null || runtime.startingDayEquity <= 0) {
+    return 0;
+  }
+  const dd = (runtime.startingDayEquity - runtime.lastKnownEquity) / runtime.startingDayEquity * 100;
+  return Math.max(0, Math.round(dd * 1e3) / 1e3);
+}
+function stopLoop() {
+  if (runtime.timer) {
+    clearInterval(runtime.timer);
+    runtime.timer = null;
+  }
+  runtime.nextScanAt = null;
+}
+function startLoop() {
+  stopLoop();
+  runtime.nextScanAt = Date.now() + SCAN_INTERVAL_MS;
+  runtime.timer = setInterval(() => {
+    void runAutoTraderCycle(false);
+  }, SCAN_INTERVAL_MS);
+}
+async function runAutoTraderCycle(manualTrigger = false) {
+  if (runtime.scanning) {
+    return getAutoTraderStatus();
+  }
+  if (!runtime.config.enabled && !manualTrigger) {
+    return getAutoTraderStatus();
+  }
+  runtime.scanning = true;
+  const nowMs = Date.now();
+  runtime.lastScanAt = nowMs;
+  try {
+    const broker = await getExnessStatus();
+    if (!broker.connected || !broker.account) {
+      runtime.waitingForBroker = true;
+      if (manualTrigger || runtime.logs[0]?.reason !== "Waiting for Exness MT5 bridge connection.") {
+        pushLog(
+          {
+            symbol: "BROKER",
+            exnessSymbol: "MT5",
+            action: "SKIP",
+            score: 0,
+            volume: null,
+            entryPrice: null,
+            stopLoss: null,
+            takeProfit: null,
+            reason: "Waiting for Exness MT5 bridge connection."
+          },
+          nowMs
+        );
+      }
+      return getAutoTraderStatus();
+    }
+    runtime.waitingForBroker = false;
+    refreshDayCounters(nowMs, broker.account.equity);
+    const dailyDdPct = computeDailyDrawdownPct();
+    if (dailyDdPct >= runtime.config.maxDailyLossPercent) {
+      runtime.pausedByDailyLoss = true;
+      runtime.config.enabled = false;
+      stopLoop();
+      pushLog(
+        {
+          symbol: "ACCOUNT",
+          exnessSymbol: "MT5",
+          action: "HALTED",
+          score: 0,
+          volume: null,
+          entryPrice: null,
+          stopLoss: null,
+          takeProfit: null,
+          reason: `Daily loss limit hit (${dailyDdPct.toFixed(2)}% >= ${runtime.config.maxDailyLossPercent.toFixed(2)}%). Auto-Trader paused.`
+        },
+        nowMs
+      );
+      return getAutoTraderStatus();
+    }
+    if (!broker.account.tradeAllowed) {
+      pushLog(
+        {
+          symbol: "BROKER",
+          exnessSymbol: "MT5",
+          action: "SKIP",
+          score: 0,
+          volume: null,
+          entryPrice: null,
+          stopLoss: null,
+          takeProfit: null,
+          reason: "Algo Trading is turned off inside your Exness MT5 terminal."
+        },
+        nowMs
+      );
+      return getAutoTraderStatus();
+    }
+    const workingPositions = [...broker.positions];
+    for (const symbol of runtime.config.symbols) {
+      try {
+        const market = await getMarketData(
+          symbol,
+          runtime.config.timeframe,
+          runtime.config.preset,
+          false
+        );
+        const lastOrderAtMs = runtime.lastOrderAtBySymbol.get(symbol) ?? null;
+        const evalResult = evaluateAutoTradeCandidate({
+          symbol,
+          analysis: market.analysis,
+          equity: broker.account.equity,
+          positions: workingPositions,
+          config: runtime.config,
+          lastOrderAtMs,
+          nowMs
+        });
+        if (!evalResult.execute) {
+          if (manualTrigger) {
+            pushLog(
+              {
+                symbol,
+                exnessSymbol: evalResult.exnessSymbol,
+                action: "SKIP",
+                score: evalResult.score,
+                volume: null,
+                entryPrice: market.price,
+                stopLoss: null,
+                takeProfit: null,
+                reason: evalResult.reason
+              },
+              nowMs
+            );
+          }
+          continue;
+        }
+        if (!runtime.config.enabled) {
+          pushLog(
+            {
+              symbol,
+              exnessSymbol: evalResult.exnessSymbol,
+              action: "SKIP",
+              score: evalResult.score,
+              volume: evalResult.volume,
+              entryPrice: evalResult.entryPrice,
+              stopLoss: evalResult.stopLoss,
+              takeProfit: evalResult.takeProfit,
+              reason: `Ready (${evalResult.side} ${evalResult.volume} lots) \u2014 arm Auto-Trader to execute.`
+            },
+            nowMs
+          );
+          continue;
+        }
+        const { result } = await placeExnessOrder({
+          symbol: evalResult.exnessSymbol,
+          side: evalResult.side,
+          volume: evalResult.volume,
+          stopLoss: evalResult.stopLoss,
+          takeProfit: evalResult.takeProfit,
+          confirmed: true
+        });
+        if (result.ok) {
+          runtime.lastOrderAtBySymbol.set(symbol, nowMs);
+          runtime.tradesToday += 1;
+          workingPositions.push({
+            id: result.orderId || `pending_${symbol}`,
+            symbol: evalResult.exnessSymbol,
+            type: evalResult.side,
+            volume: evalResult.volume,
+            openPrice: evalResult.entryPrice,
+            currentPrice: evalResult.entryPrice,
+            stopLoss: evalResult.stopLoss,
+            takeProfit: evalResult.takeProfit,
+            profit: 0,
+            openTime: new Date(nowMs).toISOString()
+          });
+        }
+        pushLog(
+          {
+            symbol,
+            exnessSymbol: evalResult.exnessSymbol,
+            action: evalResult.side === "BUY" ? "LONG" : "SHORT",
+            score: evalResult.score,
+            volume: evalResult.volume,
+            entryPrice: evalResult.entryPrice,
+            stopLoss: evalResult.stopLoss,
+            takeProfit: evalResult.takeProfit,
+            reason: result.ok ? evalResult.reason : result.message,
+            orderId: result.orderId,
+            orderStatus: result.status ?? (result.ok ? "SENT" : "REJECTED")
+          },
+          nowMs
+        );
+      } catch (err) {
+        pushLog(
+          {
+            symbol,
+            exnessSymbol: mapToExnessSymbol(symbol),
+            action: "SKIP",
+            score: 0,
+            volume: null,
+            entryPrice: null,
+            stopLoss: null,
+            takeProfit: null,
+            reason: err instanceof Error ? err.message : "Market fetch failed."
+          },
+          nowMs
+        );
+      }
+    }
+  } finally {
+    runtime.scanning = false;
+    if (runtime.config.enabled) {
+      runtime.nextScanAt = Date.now() + SCAN_INTERVAL_MS;
+    }
+  }
+  return getAutoTraderStatus();
+}
+function getAutoTraderStatus() {
+  const state = runtime.pausedByDailyLoss ? "PAUSED_DAILY_LOSS" : !runtime.config.enabled ? "OFF" : runtime.waitingForBroker ? "WAITING_BROKER" : "SCANNING";
+  return {
+    config: { ...runtime.config, symbols: [...runtime.config.symbols] },
+    state,
+    lastScanAt: runtime.lastScanAt ? new Date(runtime.lastScanAt).toISOString() : null,
+    nextScanAt: runtime.nextScanAt ? new Date(runtime.nextScanAt).toISOString() : null,
+    startingDayEquity: runtime.startingDayEquity,
+    dailyDrawdownPct: computeDailyDrawdownPct(),
+    tradesToday: runtime.tradesToday,
+    logs: [...runtime.logs]
+  };
+}
+async function updateAutoTraderConfig(rawBody) {
+  const parsed = validateAutoTraderConfig(rawBody, runtime.config);
+  if (!parsed.ok || !parsed.config) {
+    return {
+      status: 400,
+      data: { ok: false, error: parsed.error || "Invalid Auto-Trader configuration." }
+    };
+  }
+  const wasEnabled = runtime.config.enabled;
+  runtime.config = parsed.config;
+  if (runtime.config.enabled) {
+    runtime.pausedByDailyLoss = false;
+    startLoop();
+    if (!wasEnabled) {
+      pushLog(
+        {
+          symbol: "SYSTEM",
+          exnessSymbol: "MT5",
+          action: "SKIP",
+          score: 0,
+          volume: null,
+          entryPrice: null,
+          stopLoss: null,
+          takeProfit: null,
+          reason: `Auto-Trader armed (${runtime.config.riskPercent.toFixed(2)}% risk/trade, max ${runtime.config.maxLots} lots).`
+        },
+        Date.now()
+      );
+    }
+    const status = await runAutoTraderCycle(true);
+    return { status: 200, data: status };
+  }
+  stopLoop();
+  if (wasEnabled) {
+    pushLog(
+      {
+        symbol: "SYSTEM",
+        exnessSymbol: "MT5",
+        action: "SKIP",
+        score: 0,
+        volume: null,
+        entryPrice: null,
+        stopLoss: null,
+        takeProfit: null,
+        reason: "Auto-Trader stopped by user."
+      },
+      Date.now()
+    );
+  }
+  return { status: 200, data: getAutoTraderStatus() };
+}
+
 // server.ts
 dotenv.config();
 var __filename = fileURLToPath(import.meta.url);
@@ -3838,35 +4435,54 @@ async function startServer() {
       res.status(502).json({ error: message });
     }
   });
-  app.post("/api/broker/exness/order", async (req, res) => {
+  const verifySameOrigin = (req, res) => {
     const origin = req.headers.origin;
-    if (typeof origin === "string" && origin.trim()) {
-      const forwardedHost = typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"].split(",")[0].trim() : "";
-      const host = forwardedHost || (typeof req.headers.host === "string" ? req.headers.host : "");
-      try {
-        const originHost = new URL(origin).host;
-        if (host && originHost !== host) {
-          res.status(403).json({
-            ok: false,
-            orderId: null,
-            stringCode: "ORIGIN_MISMATCH",
-            message: "Cross-origin order requests are not permitted."
-          });
-          return;
-        }
-      } catch {
+    if (typeof origin !== "string" || !origin.trim()) return true;
+    const forwardedHost = typeof req.headers["x-forwarded-host"] === "string" ? req.headers["x-forwarded-host"].split(",")[0].trim() : "";
+    const host = forwardedHost || (typeof req.headers.host === "string" ? req.headers.host : "");
+    try {
+      const originHost = new URL(origin).host;
+      if (host && originHost !== host) {
         res.status(403).json({
           ok: false,
           orderId: null,
-          stringCode: "INVALID_ORIGIN",
-          message: "Invalid request origin."
+          stringCode: "ORIGIN_MISMATCH",
+          message: "Cross-origin requests are not permitted."
         });
-        return;
+        return false;
       }
+      return true;
+    } catch {
+      res.status(403).json({
+        ok: false,
+        orderId: null,
+        stringCode: "INVALID_ORIGIN",
+        message: "Invalid request origin."
+      });
+      return false;
     }
+  };
+  app.post("/api/broker/exness/order", async (req, res) => {
+    if (!verifySameOrigin(req, res)) return;
     const { status, result } = await placeExnessOrder(req.body);
     res.setHeader("Cache-Control", "no-store");
     res.status(status).json(result);
+  });
+  app.get("/api/broker/exness/autotrader", (_req, res) => {
+    res.setHeader("Cache-Control", "no-store");
+    res.json(getAutoTraderStatus());
+  });
+  app.post("/api/broker/exness/autotrader", async (req, res) => {
+    if (!verifySameOrigin(req, res)) return;
+    const { status, data } = await updateAutoTraderConfig(req.body);
+    res.setHeader("Cache-Control", "no-store");
+    res.status(status).json(data);
+  });
+  app.post("/api/broker/exness/autotrader/scan", async (req, res) => {
+    if (!verifySameOrigin(req, res)) return;
+    const data = await runAutoTraderCycle(true);
+    res.setHeader("Cache-Control", "no-store");
+    res.json(data);
   });
   app.get("/api/broker/exness/order/:id", (req, res) => {
     const order = getBridgeOrderStatus(req.params.id);

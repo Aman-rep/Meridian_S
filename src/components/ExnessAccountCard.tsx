@@ -1,28 +1,55 @@
 import { useEffect, useState } from 'react';
-import { Check, Copy, Download, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import { Bot, Check, Copy, Download, RefreshCw, ShieldCheck, X } from 'lucide-react';
+import {
+  AUTO_TRADER_PRESETS,
+  AUTO_TRADER_TIMEFRAMES,
+  DEFAULT_AUTO_TRADER_CONFIG,
+} from '../lib/autoTrader';
 import { clampLotSize, mapToExnessSymbol } from '../lib/broker';
 import { formatPrice } from '../lib/markets';
-import { MERIDIAN_BRIDGE_MQ5 } from '../lib/mt5EaTemplate';
+import { STRATEGY_PRESETS } from '../lib/signals';
 import type {
+  AutoTraderConfig,
+  AutoTraderStatusResponse,
   BrokerOrderResult,
   BrokerStatusResponse,
   MarketAnalysis,
+  StrategyPreset,
+  Timeframe,
 } from '../lib/types';
+import { MERIDIAN_BRIDGE_MQ5 } from '../lib/mt5EaTemplate';
 
 interface ExnessAccountCardProps {
   status: BrokerStatusResponse | null;
   loading: boolean;
   onRefresh: () => void;
+  autoTraderStatus: AutoTraderStatusResponse | null;
+  onAutoTraderChange: (next: AutoTraderStatusResponse) => void;
   symbol: string;
   decimals: number;
   analysis: MarketAnalysis;
   useOptimalPlan: boolean;
 }
 
+const WATCHED_PRESET_SYMBOLS = [
+  'BTC-USD',
+  'ETH-USD',
+  'SOL-USD',
+  'XRP-USD',
+  'GC=F',
+  'EURUSD=X',
+  'NVDA',
+  'SPY',
+];
+
+const RISK_PRESETS = [0.02, 0.05, 0.1, 0.25];
+
 export function ExnessAccountCard({
   status,
   loading,
   onRefresh,
+  autoTraderStatus,
+  onAutoTraderChange,
   symbol,
   decimals,
   analysis,
@@ -31,10 +58,11 @@ export function ExnessAccountCard({
   const [setupOpen, setSetupOpen] = useState(false);
   const [positionsOpen, setPositionsOpen] = useState(false);
   const [orderOpen, setOrderOpen] = useState(false);
+  const [autoOpen, setAutoOpen] = useState(false);
   const [copiedUrl, setCopiedUrl] = useState(false);
   const [copiedEa, setCopiedEa] = useState(false);
 
-  // Order form state
+  // Manual order form state
   const [orderSymbol, setOrderSymbol] = useState(() => mapToExnessSymbol(symbol));
   const [orderSide, setOrderSide] = useState<'BUY' | 'SELL'>(
     analysis.action === 'SHORT' ? 'SELL' : 'BUY',
@@ -46,22 +74,37 @@ export function ExnessAccountCard({
   const [orderSubmitting, setOrderSubmitting] = useState(false);
   const [orderResult, setOrderResult] = useState<BrokerOrderResult | null>(null);
 
+  // Auto-Trader modal draft state
+  const activeConfig = autoTraderStatus?.config ?? DEFAULT_AUTO_TRADER_CONFIG;
+  const [draftConfig, setDraftConfig] = useState<AutoTraderConfig>(activeConfig);
+  const [autoConfirmed, setAutoConfirmed] = useState(false);
+  const [autoSaving, setAutoSaving] = useState(false);
+  const [autoScanning, setAutoScanning] = useState(false);
+  const [autoFeedback, setAutoFeedback] = useState<{ ok: boolean; text: string } | null>(null);
+
   const serverOrigin =
     typeof window !== 'undefined' ? window.location.origin : 'https://your-app-url';
 
+  useEffect(() => {
+    if (!autoOpen) {
+      setDraftConfig(activeConfig);
+    }
+  }, [activeConfig, autoOpen]);
+
   // Close open modals on Escape
   useEffect(() => {
-    if (!setupOpen && !positionsOpen && !orderOpen) return;
+    if (!setupOpen && !positionsOpen && !orderOpen && !autoOpen) return;
     const onKeyDown = (e: KeyboardEvent) => {
       if (e.key === 'Escape') {
         setSetupOpen(false);
         setPositionsOpen(false);
         setOrderOpen(false);
+        setAutoOpen(false);
       }
     };
     window.addEventListener('keydown', onKeyDown);
     return () => window.removeEventListener('keydown', onKeyDown);
-  }, [setupOpen, positionsOpen, orderOpen]);
+  }, [setupOpen, positionsOpen, orderOpen, autoOpen]);
 
   const handleCopyOrigin = async () => {
     try {
@@ -119,6 +162,86 @@ export function ExnessAccountCard({
     setOrderConfirmed(false);
     setOrderResult(null);
     setOrderOpen(true);
+  };
+
+  const openAutoModal = () => {
+    setDraftConfig(activeConfig);
+    setAutoConfirmed(activeConfig.enabled);
+    setAutoFeedback(null);
+    setAutoOpen(true);
+  };
+
+  const toggleSymbolInDraft = (sym: string) => {
+    setDraftConfig((prev) => {
+      const exists = prev.symbols.includes(sym);
+      if (exists && prev.symbols.length <= 1) return prev;
+      return {
+        ...prev,
+        symbols: exists
+          ? prev.symbols.filter((s) => s !== sym)
+          : [...prev.symbols, sym].slice(0, 8),
+      };
+    });
+  };
+
+  const saveAutoConfig = async (nextEnabled: boolean) => {
+    if (nextEnabled && !activeConfig.enabled && !autoConfirmed) {
+      setAutoFeedback({
+        ok: false,
+        text: 'Check the confirmation box before enabling automated orders.',
+      });
+      return;
+    }
+
+    setAutoSaving(true);
+    setAutoFeedback(null);
+    try {
+      const res = await fetch('/api/broker/exness/autotrader', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({
+          ...draftConfig,
+          enabled: nextEnabled,
+          confirmed: nextEnabled ? autoConfirmed || activeConfig.enabled : false,
+        }),
+      });
+      const payload = (await res.json()) as AutoTraderStatusResponse & { error?: string };
+      if (!res.ok) {
+        setAutoFeedback({ ok: false, text: payload.error || 'Could not update Auto-Trader.' });
+        return;
+      }
+      onAutoTraderChange(payload);
+      setDraftConfig(payload.config);
+      setAutoFeedback({
+        ok: true,
+        text: payload.config.enabled
+          ? `Auto-Trader active at ${payload.config.riskPercent.toFixed(2)}% risk per trade.`
+          : 'Auto-Trader stopped.',
+      });
+    } catch {
+      setAutoFeedback({ ok: false, text: 'Could not reach server to update Auto-Trader.' });
+    } finally {
+      setAutoSaving(false);
+    }
+  };
+
+  const handleManualAutoScan = async () => {
+    setAutoScanning(true);
+    setAutoFeedback(null);
+    try {
+      const res = await fetch('/api/broker/exness/autotrader/scan', { method: 'POST' });
+      const payload = (await res.json()) as AutoTraderStatusResponse & { error?: string };
+      if (!res.ok) {
+        setAutoFeedback({ ok: false, text: payload.error || 'Scan failed.' });
+        return;
+      }
+      onAutoTraderChange(payload);
+      setAutoFeedback({ ok: true, text: 'Market evaluation cycle completed.' });
+    } catch {
+      setAutoFeedback({ ok: false, text: 'Could not reach server for scan.' });
+    } finally {
+      setAutoScanning(false);
+    }
   };
 
   const handleSubmitOrder = async (e: React.FormEvent) => {
@@ -180,6 +303,23 @@ export function ExnessAccountCard({
       : status?.state === 'DISCONNECTED' || status?.state === 'ERROR'
         ? 'text-amber-400'
         : 'text-slate-500';
+
+  const autoState = autoTraderStatus?.state ?? 'OFF';
+  const autoBadgeText =
+    autoState === 'SCANNING'
+      ? `Active · ${activeConfig.riskPercent.toFixed(2)}%`
+      : autoState === 'WAITING_BROKER'
+        ? 'Waiting MT5'
+        : autoState === 'PAUSED_DAILY_LOSS'
+          ? 'Daily limit hit'
+          : 'Off';
+
+  const symbolChoices = WATCHED_PRESET_SYMBOLS.includes(symbol)
+    ? WATCHED_PRESET_SYMBOLS
+    : [symbol, ...WATCHED_PRESET_SYMBOLS];
+
+  const referenceEquity = account?.equity ?? 10000;
+  const estimatedRiskDollars = (referenceEquity * draftConfig.riskPercent) / 100;
 
   return (
     <>
@@ -303,7 +443,456 @@ export function ExnessAccountCard({
             </p>
           </div>
         )}
+
+        {/* Near-Zero Risk Auto-Trader Row */}
+        <div className="mt-4 pt-3.5 border-t border-[#1A2330] flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <div className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
+              <Bot className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
+              <span className="truncate">Auto-Trader</span>
+            </div>
+            <div
+              data-testid="autotrader-status"
+              className={`text-[11px] font-mono tabular-nums mt-0.5 ${
+                autoState === 'SCANNING'
+                  ? 'text-emerald-400'
+                  : autoState === 'PAUSED_DAILY_LOSS'
+                    ? 'text-rose-400'
+                    : autoState === 'WAITING_BROKER'
+                      ? 'text-amber-400'
+                      : 'text-slate-500'
+              }`}
+            >
+              {autoBadgeText}
+            </div>
+          </div>
+          <button
+            type="button"
+            onClick={openAutoModal}
+            className="h-8 px-3 text-xs font-medium bg-[#151D28] border border-[#253142] text-slate-200 hover:text-white rounded-md transition-colors whitespace-nowrap shrink-0"
+          >
+            {activeConfig.enabled ? 'Manage' : 'Configure'}
+          </button>
+        </div>
       </section>
+
+      {/* Near-Zero Risk Auto-Trader Modal */}
+      {autoOpen && (
+        <div
+          className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"
+          role="dialog"
+          aria-modal="true"
+          aria-labelledby="autotrader-title"
+          onClick={() => setAutoOpen(false)}
+        >
+          <div
+            className="w-full max-w-2xl bg-[#111720] border border-[#253041] rounded-lg p-6 space-y-5 shadow-2xl max-h-[90vh] overflow-y-auto"
+            onClick={(e) => e.stopPropagation()}
+          >
+            <div className="flex items-start justify-between gap-4">
+              <div>
+                <h2 id="autotrader-title" className="text-base font-semibold text-slate-50">
+                  Near-Zero Risk Auto-Trader
+                </h2>
+                <p className="mt-1 text-xs text-slate-400">
+                  Scans selected markets every 30s and routes micro-sized orders (0.01%–0.50% equity risk) to your Exness MT5 bridge with strict daily loss protection.
+                </p>
+              </div>
+              <button
+                type="button"
+                onClick={() => setAutoOpen(false)}
+                aria-label="Close Auto-Trader settings"
+                className="p-1 text-slate-400 hover:text-white rounded"
+              >
+                <X className="w-4 h-4" />
+              </button>
+            </div>
+
+            {/* Live Status Strip */}
+            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3 bg-[#0B0F14] border border-[#1E2733] rounded-md p-3.5 text-xs font-mono tabular-nums">
+              <div>
+                <div className="font-sans text-[11px] text-slate-500">Engine State</div>
+                <div
+                  className={`font-medium mt-0.5 ${
+                    autoState === 'SCANNING'
+                      ? 'text-emerald-400'
+                      : autoState === 'PAUSED_DAILY_LOSS'
+                        ? 'text-rose-400'
+                        : 'text-slate-200'
+                  }`}
+                >
+                  {autoState === 'SCANNING'
+                    ? 'Active'
+                    : autoState === 'WAITING_BROKER'
+                      ? 'Waiting MT5'
+                      : autoState === 'PAUSED_DAILY_LOSS'
+                        ? 'Halted (DD)'
+                        : 'Stopped'}
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-[11px] text-slate-500">Target Risk / Trade</div>
+                <div className="text-slate-100 font-medium mt-0.5">
+                  {draftConfig.riskPercent.toFixed(2)}% (~${estimatedRiskDollars.toFixed(2)})
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-[11px] text-slate-500">Daily Drawdown</div>
+                <div className="text-slate-100 font-medium mt-0.5">
+                  {(autoTraderStatus?.dailyDrawdownPct ?? 0).toFixed(2)}% /{' '}
+                  {draftConfig.maxDailyLossPercent.toFixed(2)}%
+                </div>
+              </div>
+              <div>
+                <div className="font-sans text-[11px] text-slate-500">Trades Today</div>
+                <div className="text-slate-100 font-medium mt-0.5">
+                  {autoTraderStatus?.tradesToday ?? 0}
+                </div>
+              </div>
+            </div>
+
+            {/* Near-Zero Risk Presets */}
+            <div className="space-y-2">
+              <div className="flex items-center justify-between gap-2">
+                <label htmlFor="at-risk-pct" className="text-xs font-medium text-slate-200">
+                  Risk per trade (% of equity — capped at 0.50%)
+                </label>
+                <span className="text-[11px] font-mono text-slate-500">
+                  On ${referenceEquity.toLocaleString('en-US', { maximumFractionDigits: 0 })} = $
+                  {estimatedRiskDollars.toFixed(2)} max risk
+                </span>
+              </div>
+              <div className="flex flex-wrap items-center gap-2">
+                {RISK_PRESETS.map((pct) => {
+                  const selected = Math.abs(draftConfig.riskPercent - pct) < 0.001;
+                  return (
+                    <button
+                      key={pct}
+                      type="button"
+                      onClick={() => setDraftConfig((p) => ({ ...p, riskPercent: pct }))}
+                      className={`h-8 px-3 text-xs font-mono tabular-nums rounded-md border transition-colors ${
+                        selected
+                          ? 'bg-blue-600/20 border-blue-500 text-blue-300'
+                          : 'bg-[#0B0F14] border-[#243040] text-slate-300 hover:text-white'
+                      }`}
+                    >
+                      {pct.toFixed(2)}%
+                    </button>
+                  );
+                })}
+                <input
+                  id="at-risk-pct"
+                  type="number"
+                  min="0.01"
+                  max="0.50"
+                  step="0.01"
+                  value={draftConfig.riskPercent}
+                  onChange={(e) =>
+                    setDraftConfig((p) => ({
+                      ...p,
+                      riskPercent: Math.max(0.01, Math.min(0.5, Number(e.target.value) || 0.05)),
+                    }))
+                  }
+                  className="w-24 h-8 px-2.5 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100 focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            {/* Strategy & Guardrails Grid */}
+            <div className="grid grid-cols-2 sm:grid-cols-3 gap-3">
+              <div>
+                <label htmlFor="at-max-lots" className="block text-[11px] text-slate-400 mb-1">
+                  Max lots / trade
+                </label>
+                <input
+                  id="at-max-lots"
+                  type="number"
+                  min="0.01"
+                  max="1.00"
+                  step="0.01"
+                  value={draftConfig.maxLots}
+                  onChange={(e) =>
+                    setDraftConfig((p) => ({
+                      ...p,
+                      maxLots: Math.max(0.01, Math.min(1, Number(e.target.value) || 0.05)),
+                    }))
+                  }
+                  className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100 focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="at-max-pos" className="block text-[11px] text-slate-400 mb-1">
+                  Max open positions
+                </label>
+                <input
+                  id="at-max-pos"
+                  type="number"
+                  min="1"
+                  max="5"
+                  step="1"
+                  value={draftConfig.maxOpenPositions}
+                  onChange={(e) =>
+                    setDraftConfig((p) => ({
+                      ...p,
+                      maxOpenPositions: Math.max(1, Math.min(5, Math.round(Number(e.target.value) || 2))),
+                    }))
+                  }
+                  className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100 focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="at-daily-loss" className="block text-[11px] text-slate-400 mb-1">
+                  Daily loss stop (%)
+                </label>
+                <input
+                  id="at-daily-loss"
+                  type="number"
+                  min="0.10"
+                  max="2.00"
+                  step="0.05"
+                  value={draftConfig.maxDailyLossPercent}
+                  onChange={(e) =>
+                    setDraftConfig((p) => ({
+                      ...p,
+                      maxDailyLossPercent: Math.max(0.1, Math.min(2, Number(e.target.value) || 0.5)),
+                    }))
+                  }
+                  className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100 focus:border-blue-500"
+                />
+              </div>
+              <div>
+                <label htmlFor="at-tf" className="block text-[11px] text-slate-400 mb-1">
+                  Timeframe
+                </label>
+                <select
+                  id="at-tf"
+                  value={draftConfig.timeframe}
+                  onChange={(e) =>
+                    setDraftConfig((p) => ({ ...p, timeframe: e.target.value as Timeframe }))
+                  }
+                  className="w-full h-9 px-3 text-xs bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100 focus:border-blue-500"
+                >
+                  {AUTO_TRADER_TIMEFRAMES.map((tf) => (
+                    <option key={tf} value={tf}>
+                      {tf.toUpperCase()}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="at-preset" className="block text-[11px] text-slate-400 mb-1">
+                  Signal model
+                </label>
+                <select
+                  id="at-preset"
+                  value={draftConfig.preset}
+                  onChange={(e) =>
+                    setDraftConfig((p) => ({ ...p, preset: e.target.value as StrategyPreset }))
+                  }
+                  className="w-full h-9 px-3 text-xs bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100 focus:border-blue-500"
+                >
+                  {AUTO_TRADER_PRESETS.map((pr) => (
+                    <option key={pr} value={pr}>
+                      {STRATEGY_PRESETS[pr].label}
+                    </option>
+                  ))}
+                </select>
+              </div>
+              <div>
+                <label htmlFor="at-min-score" className="block text-[11px] text-slate-400 mb-1">
+                  Min confluence (±)
+                </label>
+                <input
+                  id="at-min-score"
+                  type="number"
+                  min="25"
+                  max="80"
+                  step="5"
+                  value={draftConfig.minScore}
+                  onChange={(e) =>
+                    setDraftConfig((p) => ({
+                      ...p,
+                      minScore: Math.max(25, Math.min(80, Math.round(Number(e.target.value) || 35))),
+                    }))
+                  }
+                  className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100 focus:border-blue-500"
+                />
+              </div>
+            </div>
+
+            {/* Watched Markets */}
+            <div className="space-y-2">
+              <div className="text-xs font-medium text-slate-200">
+                Watched markets (auto-mapped to Exness MT5)
+              </div>
+              <div className="flex flex-wrap gap-2">
+                {symbolChoices.map((sym) => {
+                  const active = draftConfig.symbols.includes(sym);
+                  return (
+                    <button
+                      key={sym}
+                      type="button"
+                      onClick={() => toggleSymbolInDraft(sym)}
+                      className={`h-8 px-2.5 text-xs font-mono rounded-md border transition-colors ${
+                        active
+                          ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
+                          : 'bg-[#0B0F14] border-[#243040] text-slate-400 hover:text-slate-200'
+                      }`}
+                    >
+                      {mapToExnessSymbol(sym)}
+                    </button>
+                  );
+                })}
+              </div>
+            </div>
+
+            <div className="space-y-2.5 pt-1">
+              <label className="flex items-center gap-2.5 text-xs text-slate-300 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={draftConfig.useOptimalSlTp}
+                  onChange={(e) =>
+                    setDraftConfig((p) => ({ ...p, useOptimalSlTp: e.target.checked }))
+                  }
+                  className="rounded border-[#243040] bg-[#0B0F14]"
+                />
+                <span>Use Best Win-Rate SL / TP bracket when aligned with the signal</span>
+              </label>
+
+              {!activeConfig.enabled && (
+                <label className="flex items-start gap-2.5 text-xs text-slate-300 cursor-pointer">
+                  <input
+                    type="checkbox"
+                    checked={autoConfirmed}
+                    onChange={(e) => setAutoConfirmed(e.target.checked)}
+                    className="mt-0.5 rounded border-[#243040] bg-[#0B0F14]"
+                  />
+                  <span>
+                    I confirm arming automated market orders on my connected Exness MT5 account with up to{' '}
+                    <strong className="text-slate-100">{draftConfig.riskPercent.toFixed(2)}%</strong> risk per trade and a{' '}
+                    <strong className="text-slate-100">{draftConfig.maxDailyLossPercent.toFixed(2)}%</strong> daily stop.
+                  </span>
+                </label>
+              )}
+            </div>
+
+            {autoFeedback && (
+              <div
+                className={`rounded-md border p-3 text-xs ${
+                  autoFeedback.ok
+                    ? 'bg-emerald-500/10 border-emerald-500/30 text-emerald-300'
+                    : 'bg-rose-500/10 border-rose-500/30 text-rose-300'
+                }`}
+              >
+                {autoFeedback.text}
+              </div>
+            )}
+
+            <div className="flex flex-wrap items-center justify-between gap-2 pt-1">
+              <button
+                type="button"
+                onClick={() => void handleManualAutoScan()}
+                disabled={autoScanning || autoSaving}
+                className="h-9 px-3.5 text-xs font-medium bg-[#151D28] border border-[#253142] text-slate-200 hover:text-white disabled:opacity-50 rounded-md transition-colors"
+              >
+                {autoScanning ? 'Scanning…' : 'Scan Markets Now'}
+              </button>
+
+              <div className="flex items-center gap-2">
+                {activeConfig.enabled ? (
+                  <>
+                    <button
+                      type="button"
+                      onClick={() => void saveAutoConfig(false)}
+                      disabled={autoSaving}
+                      className="h-9 px-3.5 text-xs font-medium bg-rose-600 hover:bg-rose-500 disabled:opacity-50 text-white rounded-md transition-colors"
+                    >
+                      Stop Auto-Trading
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => void saveAutoConfig(true)}
+                      disabled={autoSaving}
+                      className="h-9 px-4 text-xs font-medium bg-blue-600 hover:bg-blue-500 disabled:opacity-50 text-white rounded-md transition-colors"
+                    >
+                      {autoSaving ? 'Saving…' : 'Update Rules'}
+                    </button>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    onClick={() => void saveAutoConfig(true)}
+                    disabled={autoSaving || !autoConfirmed}
+                    className="h-9 px-4 text-xs font-medium bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white rounded-md transition-colors"
+                  >
+                    {autoSaving ? 'Starting…' : 'Start Near-Zero Auto-Trading'}
+                  </button>
+                )}
+              </div>
+            </div>
+
+            {/* Recent Auto-Trader Decision Log */}
+            <div className="border-t border-[#1E2733] pt-4 space-y-2">
+              <div className="flex items-center justify-between text-xs">
+                <span className="font-medium text-slate-200">Recent Auto-Trader Activity</span>
+                <span className="text-[11px] text-slate-500">
+                  {autoTraderStatus?.lastScanAt
+                    ? `Last scan ${new Date(autoTraderStatus.lastScanAt).toLocaleTimeString('en-US', {
+                        hour: '2-digit',
+                        minute: '2-digit',
+                        second: '2-digit',
+                      })}`
+                    : 'No scans yet'}
+                </span>
+              </div>
+
+              {autoTraderStatus && autoTraderStatus.logs.length > 0 ? (
+                <div className="max-h-44 overflow-y-auto divide-y divide-[#18202C] border border-[#1E2733] rounded-md bg-[#0B0F14]">
+                  {autoTraderStatus.logs.slice(0, 12).map((log) => (
+                    <div key={log.id} className="px-3 py-2 flex items-start justify-between gap-3 text-[11px]">
+                      <div className="min-w-0">
+                        <div className="flex items-center gap-2">
+                          <span className="font-mono font-medium text-slate-200">
+                            {log.exnessSymbol}
+                          </span>
+                          <span
+                            className={`font-medium ${
+                              log.action === 'LONG'
+                                ? 'text-emerald-400'
+                                : log.action === 'SHORT'
+                                  ? 'text-rose-400'
+                                  : log.action === 'HALTED'
+                                    ? 'text-rose-400'
+                                    : 'text-slate-500'
+                            }`}
+                          >
+                            {log.action}
+                          </span>
+                          {log.volume !== null && (
+                            <span className="font-mono text-slate-400">{log.volume} lots</span>
+                          )}
+                        </div>
+                        <p className="text-slate-400 mt-0.5 leading-snug">{log.reason}</p>
+                      </div>
+                      <span className="font-mono text-slate-500 shrink-0">
+                        {new Date(log.time).toLocaleTimeString('en-US', {
+                          hour: '2-digit',
+                          minute: '2-digit',
+                          second: '2-digit',
+                        })}
+                      </span>
+                    </div>
+                  ))}
+                </div>
+              ) : (
+                <p className="text-[11px] text-slate-500 py-2">
+                  Click Scan Markets Now to preview live signal eligibility with your current near-zero risk rules.
+                </p>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
 
       {/* Free MT5 EA Bridge Setup Guide Modal */}
       {setupOpen && (
@@ -364,13 +953,13 @@ export function ExnessAccountCard({
                 {serverOrigin}
               </div>
               <p className="text-[11px] text-amber-300/90 leading-snug">
-                Note: AI Studio preview URLs (<code className="font-mono">ais-dev</code> / <code className="font-mono">ais-pre</code>) block external MT5 requests. <strong>Publish</strong> the app first and paste your published URL into MT5.
+                Note: AI Studio preview URLs (<code className="font-mono">ais-dev</code> / <code className="font-mono">ais-pre</code>) block external MT5 requests. Host on Render or run locally and paste that URL into MT5.
               </p>
             </div>
 
             <ol className="space-y-3 text-xs text-slate-300 leading-relaxed list-decimal list-inside">
               <li>
-                Open <strong className="text-slate-100">AI Studio Settings → Secrets</strong> and add a new secret named{' '}
+                Add an environment variable named{' '}
                 <code className="font-mono text-slate-100 bg-[#0B0F14] px-1.5 py-0.5 rounded">
                   MT5_BRIDGE_SECRET
                 </code>{' '}
@@ -546,7 +1135,7 @@ export function ExnessAccountCard({
         </div>
       )}
 
-      {/* Order Confirmation Modal */}
+      {/* Manual Order Confirmation Modal */}
       {orderOpen && connected && (
         <div
           className="fixed inset-0 z-50 flex items-center justify-center bg-black/75 p-4"

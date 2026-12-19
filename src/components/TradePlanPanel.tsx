@@ -2,7 +2,7 @@ import { useMemo, useState } from 'react';
 import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
 import { formatPrice } from '../lib/markets';
 import { calculatePositionSize } from '../lib/signals';
-import { BrokerStatusResponse, MarketAnalysis } from '../lib/types';
+import { AutoTraderStatusResponse, BrokerStatusResponse, MarketAnalysis } from '../lib/types';
 import { ExnessAccountCard } from './ExnessAccountCard';
 import { SignalText, formatSignedScore } from './SignalLabel';
 
@@ -16,6 +16,8 @@ interface TradePlanPanelProps {
   brokerStatus?: BrokerStatusResponse | null;
   brokerLoading?: boolean;
   onRefreshBroker?: () => void;
+  autoTraderStatus?: AutoTraderStatusResponse | null;
+  onAutoTraderChange?: (next: AutoTraderStatusResponse) => void;
 }
 
 export function TradePlanPanel({
@@ -28,6 +30,8 @@ export function TradePlanPanel({
   brokerStatus = null,
   brokerLoading = false,
   onRefreshBroker,
+  autoTraderStatus = null,
+  onAutoTraderChange,
 }: TradePlanPanelProps) {
   const [accountSize, setAccountSize] = useState<string>('10000');
   const [riskPercent, setRiskPercent] = useState<string>('1.5');
@@ -416,6 +420,8 @@ export function TradePlanPanel({
           status={brokerStatus}
           loading={brokerLoading}
           onRefresh={onRefreshBroker}
+          autoTraderStatus={autoTraderStatus}
+          onAutoTraderChange={onAutoTraderChange ?? (() => {})}
           symbol={symbol}
           decimals={decimals}
           analysis={analysis}

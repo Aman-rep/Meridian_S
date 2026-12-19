@@ -1,0 +1,13 @@
+services:
+  - type: web
+    name: meridian-signal
+    runtime: node
+    plan: free
+    buildCommand: npm install && npm run build
+    startCommand: npm start
+    healthCheckPath: /api/health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MT5_BRIDGE_SECRET
+        sync: false

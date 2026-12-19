@@ -461,3 +461,45 @@ export interface BrokerOrderResult {
   ticket?: string | null;
   createdAt?: string;
 }
+
+export interface AutoTraderConfig {
+  enabled: boolean;
+  symbols: string[];
+  timeframe: Timeframe;
+  preset: StrategyPreset;
+  useOptimalSlTp: boolean;
+  minScore: number;
+  riskPercent: number;
+  maxLots: number;
+  maxOpenPositions: number;
+  maxDailyLossPercent: number;
+  cooldownMinutes: number;
+}
+
+export interface AutoTraderDecisionLog {
+  id: string;
+  time: string;
+  symbol: string;
+  exnessSymbol: string;
+  action: 'LONG' | 'SHORT' | 'SKIP' | 'HALTED';
+  score: number;
+  volume: number | null;
+  entryPrice: number | null;
+  stopLoss: number | null;
+  takeProfit: number | null;
+  reason: string;
+  orderId?: string | null;
+  orderStatus?: string | null;
+}
+
+export interface AutoTraderStatusResponse {
+  config: AutoTraderConfig;
+  state: 'OFF' | 'SCANNING' | 'WAITING_BROKER' | 'PAUSED_DAILY_LOSS';
+  lastScanAt: string | null;
+  nextScanAt: string | null;
+  startingDayEquity: number | null;
+  dailyDrawdownPct: number;
+  tradesToday: number;
+  logs: AutoTraderDecisionLog[];
+}
+

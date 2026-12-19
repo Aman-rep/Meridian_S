@@ -17,6 +17,7 @@ import {
 } from './lib/markets';
 import { STRATEGY_PRESETS } from './lib/signals';
 import {
+  AutoTraderStatusResponse,
   BrokerStatusResponse,
   CatalystsResponse,
   LiveQuoteResponse,
@@ -76,6 +77,7 @@ export default function App() {
 
   const [brokerStatus, setBrokerStatus] = useState<BrokerStatusResponse | null>(null);
   const [brokerLoading, setBrokerLoading] = useState<boolean>(true);
+  const [autoTraderStatus, setAutoTraderStatus] = useState<AutoTraderStatusResponse | null>(null);
 
   useEffect(() => {
     try {
@@ -211,6 +213,18 @@ export default function App() {
     }
   }, []);
 
+  const fetchAutoTraderStatus = useCallback(async () => {
+    try {
+      const res = await fetch('/api/broker/exness/autotrader');
+      if (res.ok) {
+        const payload = (await res.json()) as AutoTraderStatusResponse;
+        setAutoTraderStatus(payload);
+      }
+    } catch {
+      // Ignore transient Auto-Trader poll errors
+    }
+  }, []);
+
   // Load selected symbol data
   useEffect(() => {
     void fetchMarket(selectedSymbol, timeframe, preset, false, false);
@@ -230,10 +244,11 @@ export default function App() {
     return () => window.clearInterval(id);
   }, [selectedSymbol, fetchCatalysts]);
 
-  // Check Exness MT5 bridge status once on mount, and poll every 5s when the free bridge is active
+  // Check Exness MT5 bridge & Auto-Trader status on mount, and poll while active
   useEffect(() => {
     void fetchBrokerStatus();
-  }, [fetchBrokerStatus]);
+    void fetchAutoTraderStatus();
+  }, [fetchBrokerStatus, fetchAutoTraderStatus]);
 
   useEffect(() => {
     if (brokerStatus?.mode !== 'mt5-bridge') return;
@@ -249,6 +264,14 @@ export default function App() {
     }, 5_000);
     return () => window.clearInterval(id);
   }, [brokerStatus?.mode]);
+
+  useEffect(() => {
+    if (!autoTraderStatus?.config.enabled) return;
+    const id = window.setInterval(() => {
+      void fetchAutoTraderStatus();
+    }, 10_000);
+    return () => window.clearInterval(id);
+  }, [autoTraderStatus?.config.enabled, fetchAutoTraderStatus]);
 
   // Fast 3-second real-time spot quote ticking (updates price, change, and forming candle silently)
   useEffect(() => {
@@ -346,6 +369,7 @@ export default function App() {
     void fetchScanner(timeframe, preset, true);
     void fetchCatalysts(selectedSymbol, true);
     void fetchBrokerStatus();
+    void fetchAutoTraderStatus();
   };
 
   const handleSelectSymbol = (symbol: string) => {
@@ -648,6 +672,8 @@ export default function App() {
                     brokerStatus={brokerStatus}
                     brokerLoading={brokerLoading}
                     onRefreshBroker={() => void fetchBrokerStatus()}
+                    autoTraderStatus={autoTraderStatus}
+                    onAutoTraderChange={setAutoTraderStatus}
                   />
                 </div>
               </div>
