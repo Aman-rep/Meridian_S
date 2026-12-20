@@ -1,8 +1,8 @@
 import { useMemo, useState } from 'react';
 import { ArrowDown, ArrowUp, Search } from 'lucide-react';
-import { formatPrice, formatSignedPercent, getSourceDisplayName } from '../lib/markets';
+import { formatPrice, formatSignedPercent } from '../lib/markets';
 import { AssetClass, ScannerResponse, SignalAction, Timeframe } from '../lib/types';
-import { SignalText, formatSignedScore } from './SignalLabel';
+import { SignalText } from './SignalLabel';
 
 interface ScannerViewProps {
   data: ScannerResponse | null;
@@ -14,7 +14,7 @@ interface ScannerViewProps {
   onRetry: () => void;
 }
 
-type SortKey = 'absScore' | 'score' | 'changePercent' | 'rsi14' | 'symbol' | 'volumeRatio';
+type SortKey = 'absScore' | 'score' | 'changePercent' | 'symbol';
 
 export function ScannerView({
   data,
@@ -60,17 +60,13 @@ export function ScannerView({
     list.sort((a, b) => {
       switch (sortKey) {
         case 'symbol':
-          return a.instrument.displaySymbol.localeCompare(b.instrument.displaySymbol) * mult;
+          return a.instrument.name.localeCompare(b.instrument.name) * mult;
         case 'absScore':
           return (Math.abs(a.score) - Math.abs(b.score)) * mult;
         case 'score':
           return (a.score - b.score) * mult;
         case 'changePercent':
           return (a.changePercent - b.changePercent) * mult;
-        case 'rsi14':
-          return ((a.rsi14 ?? -1) - (b.rsi14 ?? -1)) * mult;
-        case 'volumeRatio':
-          return ((a.volumeRatio ?? -1) - (b.volumeRatio ?? -1)) * mult;
       }
     });
     return list;
@@ -91,10 +87,10 @@ export function ScannerView({
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-100">
-            Multi-Market Signal Scanner
+            All Markets
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Live cross-asset scan ranking long and short entry setups by technical confluence.
+            Compare live prices and spot clear Buy or Sell setups across crypto, stocks, gold, and currencies.
           </p>
         </div>
 
@@ -116,42 +112,44 @@ export function ScannerView({
         </div>
       </div>
 
-      {/* Market Breadth KPI Strip */}
+      {/* Simple Summary KPIs */}
       <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-[#111720] border border-[#1E2733] rounded-lg px-5 py-4">
-          <div className="text-xs text-slate-400">Markets analyzed</div>
+          <div className="text-xs text-slate-400">Markets watched</div>
           <div className="mt-1 text-2xl font-semibold font-mono tabular-nums text-slate-100">
             {data ? data.breadth.total : loading ? '—' : '0'}
           </div>
-          <div className="mt-1 text-xs text-slate-500">Crypto · Equities · Macro</div>
+          <div className="mt-1 text-xs text-slate-500">Crypto · Stocks · Gold &amp; FX</div>
         </div>
         <div className="bg-[#111720] border border-[#1E2733] rounded-lg px-5 py-4">
-          <div className="text-xs text-slate-400">Active Long setups</div>
+          <div className="text-xs text-slate-400">Buy signals</div>
           <div className="mt-1 text-2xl font-semibold font-mono tabular-nums text-emerald-400">
             {data ? data.breadth.longCount : loading ? '—' : '0'}
           </div>
-          <div className="mt-1 text-xs text-slate-500">Confluence ≥ +threshold</div>
+          <div className="mt-1 text-xs text-slate-500">Trending upward</div>
         </div>
         <div className="bg-[#111720] border border-[#1E2733] rounded-lg px-5 py-4">
-          <div className="text-xs text-slate-400">Active Short setups</div>
+          <div className="text-xs text-slate-400">Sell signals</div>
           <div className="mt-1 text-2xl font-semibold font-mono tabular-nums text-rose-400">
             {data ? data.breadth.shortCount : loading ? '—' : '0'}
           </div>
-          <div className="mt-1 text-xs text-slate-500">Confluence ≤ -threshold</div>
+          <div className="mt-1 text-xs text-slate-500">Trending downward</div>
         </div>
         <div className="bg-[#111720] border border-[#1E2733] rounded-lg px-5 py-4">
-          <div className="text-xs text-slate-400">Average RSI (14)</div>
-          <div className="mt-1 text-2xl font-semibold font-mono tabular-nums text-slate-100">
-            {data && data.breadth.avgRsi !== null ? data.breadth.avgRsi.toFixed(1) : '—'}
+          <div className="text-xs text-slate-400">Overall Market Pace</div>
+          <div className="mt-1 text-2xl font-semibold text-slate-100">
+            {data && data.breadth.avgRsi !== null
+              ? data.breadth.avgRsi >= 60
+                ? 'Fast / Hot'
+                : data.breadth.avgRsi <= 40
+                  ? 'Weak / Slow'
+                  : 'Steady'
+              : '—'}
           </div>
           <div className="mt-1 text-xs text-slate-500">
             {data && data.breadth.avgRsi !== null
-              ? data.breadth.avgRsi >= 60
-                ? 'Elevated bullish momentum'
-                : data.breadth.avgRsi <= 40
-                  ? 'Broad bearish pressure'
-                  : 'Balanced market regime'
-              : 'Waiting for feed'}
+              ? `Average strength ${data.breadth.avgRsi.toFixed(0)} / 100`
+              : 'Loading feed'}
           </div>
         </div>
       </div>
@@ -160,18 +158,25 @@ export function ScannerView({
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex flex-wrap items-center gap-2">
           <div className="flex items-center p-0.5 bg-[#111720] rounded-md border border-[#1E2733]">
-            {(['ALL', 'Crypto', 'Equities', 'ETFs & Macro'] as const).map((cls) => (
+            {(
+              [
+                { value: 'ALL', label: 'All' },
+                { value: 'Crypto', label: 'Crypto' },
+                { value: 'Equities', label: 'Stocks' },
+                { value: 'ETFs & Macro', label: 'Gold & FX' },
+              ] as const
+            ).map((cls) => (
               <button
-                key={cls}
+                key={cls.value}
                 type="button"
-                onClick={() => setClassFilter(cls)}
+                onClick={() => setClassFilter(cls.value)}
                 className={`px-3 py-1.5 text-xs font-medium rounded transition-colors whitespace-nowrap shrink-0 ${
-                  classFilter === cls
+                  classFilter === cls.value
                     ? 'bg-[#1E2A3A] text-white'
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {cls === 'ALL' ? 'All classes' : cls}
+                {cls.label}
               </button>
             ))}
           </div>
@@ -188,13 +193,7 @@ export function ScannerView({
                     : 'text-slate-400 hover:text-slate-200'
                 }`}
               >
-                {sig === 'ALL'
-                  ? 'All signals'
-                  : sig === 'LONG'
-                    ? 'Long'
-                    : sig === 'SHORT'
-                      ? 'Short'
-                      : 'Neutral'}
+                {sig === 'ALL' ? 'All signals' : sig === 'LONG' ? 'Buy' : sig === 'SHORT' ? 'Sell' : 'Wait'}
               </button>
             ))}
           </div>
@@ -202,7 +201,7 @@ export function ScannerView({
 
         <div className="relative w-full sm:w-64">
           <label htmlFor="scanner-search" className="sr-only">
-            Search scanned markets
+            Search markets
           </label>
           <Search
             className="w-3.5 h-3.5 text-slate-500 absolute left-3 top-1/2 -translate-y-1/2 pointer-events-none"
@@ -213,13 +212,13 @@ export function ScannerView({
             type="text"
             value={search}
             onChange={(e) => setSearch(e.target.value)}
-            placeholder="Filter by ticker or name…"
+            placeholder="Search Bitcoin, Apple, Gold…"
             className="w-full h-9 pl-8 pr-3 text-xs bg-[#111720] border border-[#243040] rounded-md text-slate-100 placeholder:text-slate-500 focus:border-blue-500"
           />
         </div>
       </div>
 
-      {/* Scanner Table */}
+      {/* Markets Table */}
       <div className="bg-[#111720] border border-[#1E2733] rounded-lg overflow-hidden">
         {error && !data ? (
           <div className="p-10 text-center space-y-3">
@@ -229,7 +228,7 @@ export function ScannerView({
               onClick={onRetry}
               className="px-4 py-2 text-xs font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-md transition-colors"
             >
-              Retry live scan
+              Try again
             </button>
           </div>
         ) : (
@@ -243,7 +242,7 @@ export function ScannerView({
                       onClick={() => handleSort('symbol')}
                       className="hover:text-slate-100 whitespace-nowrap"
                     >
-                      Instrument{sortIndicator('symbol')}
+                      Market{sortIndicator('symbol')}
                     </button>
                   </th>
                   <th className="py-3 px-3 text-right whitespace-nowrap">Price</th>
@@ -256,52 +255,33 @@ export function ScannerView({
                       24h Change{sortIndicator('changePercent')}
                     </button>
                   </th>
-                  <th className="py-3 px-3 whitespace-nowrap">Signal</th>
-                  <th className="py-3 px-3 text-right">
+                  <th className="py-3 px-3 whitespace-nowrap">
                     <button
                       type="button"
                       onClick={() => handleSort('score')}
                       className="hover:text-slate-100 whitespace-nowrap"
                     >
-                      Score{sortIndicator('score')}
+                      Signal{sortIndicator('score')}
                     </button>
                   </th>
-                  <th className="py-3 px-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleSort('rsi14')}
-                      className="hover:text-slate-100 whitespace-nowrap"
-                    >
-                      RSI (14){sortIndicator('rsi14')}
-                    </button>
-                  </th>
-                  <th className="py-3 px-3 text-right">
-                    <button
-                      type="button"
-                      onClick={() => handleSort('volumeRatio')}
-                      className="hover:text-slate-100 whitespace-nowrap"
-                    >
-                      Rel Vol{sortIndicator('volumeRatio')}
-                    </button>
-                  </th>
-                  <th className="py-3 px-3 text-right whitespace-nowrap">Stop Loss</th>
-                  <th className="py-3 px-3 text-right whitespace-nowrap">Target 2</th>
-                  <th className="py-3 px-4 text-right whitespace-nowrap">Action</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap hidden sm:table-cell">Stop Loss</th>
+                  <th className="py-3 px-3 text-right whitespace-nowrap hidden sm:table-cell">Goal Target</th>
+                  <th className="py-3 px-4 text-right whitespace-nowrap">Chart</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#18202C] text-xs">
                 {loading && !data ? (
                   Array.from({ length: 8 }).map((_, i) => (
                     <tr key={i} className="animate-pulse">
-                      <td className="py-3 px-4" colSpan={10}>
+                      <td className="py-3 px-4" colSpan={7}>
                         <div className="h-4 bg-[#192230] rounded w-full" />
                       </td>
                     </tr>
                   ))
                 ) : filteredRows.length === 0 ? (
                   <tr>
-                    <td colSpan={10} className="py-12 px-4 text-center text-slate-400">
-                      No markets match your active filters.
+                    <td colSpan={7} className="py-12 px-4 text-center text-slate-400">
+                      No markets match your selected filters.
                     </td>
                   </tr>
                 ) : (
@@ -313,10 +293,10 @@ export function ScannerView({
                     >
                       <td className="py-3 px-4 whitespace-nowrap">
                         <div className="font-semibold text-slate-100">
-                          {row.instrument.displaySymbol}
+                          {row.instrument.name}
                         </div>
                         <div className="text-[11px] text-slate-500">
-                          {row.instrument.name} · {row.instrument.assetClass}
+                          {row.instrument.displaySymbol}
                         </div>
                       </td>
                       <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-100 whitespace-nowrap">
@@ -330,34 +310,14 @@ export function ScannerView({
                         {formatSignedPercent(row.changePercent)}
                       </td>
                       <td className="py-3 px-3 whitespace-nowrap">
-                        <div>
-                          <SignalText action={row.action} />
-                        </div>
-                        <div className="text-[11px] text-slate-500">{row.trendLabel}</div>
+                        <SignalText action={row.action} />
                       </td>
-                      <td
-                        className={`py-3 px-3 text-right font-mono tabular-nums font-semibold whitespace-nowrap ${
-                          row.score >= 22
-                            ? 'text-emerald-400'
-                            : row.score <= -22
-                              ? 'text-rose-400'
-                              : 'text-slate-300'
-                        }`}
-                      >
-                        {formatSignedScore(row.score)}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-200 whitespace-nowrap">
-                        {row.rsi14 !== null ? row.rsi14.toFixed(1) : '—'}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-300 whitespace-nowrap">
-                        {row.volumeRatio !== null ? `${row.volumeRatio.toFixed(2)}x` : '—'}
-                      </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-rose-400 whitespace-nowrap">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-rose-400 whitespace-nowrap hidden sm:table-cell">
                         {row.action === 'NEUTRAL'
                           ? '—'
                           : formatPrice(row.stopLoss, row.instrument.decimals)}
                       </td>
-                      <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-400 whitespace-nowrap">
+                      <td className="py-3 px-3 text-right font-mono tabular-nums text-emerald-400 whitespace-nowrap hidden sm:table-cell">
                         {row.action === 'NEUTRAL'
                           ? '—'
                           : formatPrice(row.tp2, row.instrument.decimals)}
@@ -371,7 +331,7 @@ export function ScannerView({
                           }}
                           className="text-xs font-medium text-blue-400 hover:text-blue-300 whitespace-nowrap"
                         >
-                          Open chart
+                          View
                         </button>
                       </td>
                     </tr>
@@ -382,19 +342,6 @@ export function ScannerView({
           </div>
         )}
       </div>
-
-      {data && (
-        <div className="text-xs text-slate-500 flex flex-wrap items-center justify-between gap-2">
-          <span>
-            Sources: {Array.from(new Set(data.rows.map((r) => getSourceDisplayName(r.source)))).join(' · ')}
-          </span>
-          {data.failedSymbols.length > 0 && (
-            <span className="text-amber-400">
-              Temporarily unavailable: {data.failedSymbols.join(', ')}
-            </span>
-          )}
-        </div>
-      )}
     </div>
   );
 }

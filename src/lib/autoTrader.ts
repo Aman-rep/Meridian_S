@@ -41,7 +41,7 @@ export interface AutoTraderConfigValidation {
 }
 
 /**
- * Validates and clamps Auto-Trader settings so risk remains strictly near zero (0.01%–0.50%).
+ * Validates and clamps Auto-Trader settings across near-zero (0.01%–0.15%) and offensive (up to 2.00%) tiers.
  */
 export function validateAutoTraderConfig(
   input: unknown,
@@ -90,7 +90,7 @@ export function validateAutoTraderConfig(
   const useOptimalSlTp =
     typeof raw.useOptimalSlTp === 'boolean' ? raw.useOptimalSlTp : current.useOptimalSlTp;
 
-  const riskPercent = clampNumber(raw.riskPercent, 0.01, 0.5, current.riskPercent, 2);
+  const riskPercent = clampNumber(raw.riskPercent, 0.01, 2.0, current.riskPercent, 2);
   const maxLots = clampNumber(raw.maxLots, 0.01, 1.0, current.maxLots, 2);
   const minScore = Math.round(clampNumber(raw.minScore, 25, 80, current.minScore, 0));
   const maxOpenPositions = Math.round(
@@ -99,7 +99,7 @@ export function validateAutoTraderConfig(
   const maxDailyLossPercent = clampNumber(
     raw.maxDailyLossPercent,
     0.1,
-    2.0,
+    5.0,
     current.maxDailyLossPercent,
     2,
   );
@@ -150,7 +150,7 @@ export interface NearZeroLotResult {
 }
 
 /**
- * Computes lot size for ultra-low near-zero account risk (0.01%–0.50%),
+ * Computes lot size for the configured risk tier (near-zero 0.01% up to offensive 2.00%),
  * clamped strictly between 0.01 micro-lots and maxLots.
  */
 export function computeNearZeroLotSize(params: {
@@ -162,7 +162,7 @@ export function computeNearZeroLotSize(params: {
   exnessSymbol: string;
 }): NearZeroLotResult {
   const safeEquity = Math.max(0, params.equity);
-  const safeRiskPct = clampNumber(params.riskPercent, 0.01, 0.5, 0.05, 2);
+  const safeRiskPct = clampNumber(params.riskPercent, 0.01, 2.0, 0.05, 2);
   const safeMaxLots = clampNumber(params.maxLots, 0.01, 1.0, 0.05, 2);
   const riskDollars = safeEquity * (safeRiskPct / 100);
   const stopDistance = Math.abs(params.entryPrice - params.stopLoss);

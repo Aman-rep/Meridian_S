@@ -1,10 +1,10 @@
 import { useMemo, useState } from 'react';
-import { ArrowDownRight, ArrowUpRight, Minus } from 'lucide-react';
+import { ArrowDownRight, ArrowUpRight, ChevronDown, ChevronUp, Minus } from 'lucide-react';
 import { formatPrice } from '../lib/markets';
 import { calculatePositionSize } from '../lib/signals';
 import { AutoTraderStatusResponse, BrokerStatusResponse, MarketAnalysis } from '../lib/types';
 import { ExnessAccountCard } from './ExnessAccountCard';
-import { SignalText, formatSignedScore } from './SignalLabel';
+import { SignalText } from './SignalLabel';
 
 interface TradePlanPanelProps {
   analysis: MarketAnalysis;
@@ -34,7 +34,8 @@ export function TradePlanPanel({
   onAutoTraderChange,
 }: TradePlanPanelProps) {
   const [accountSize, setAccountSize] = useState<string>('10000');
-  const [riskPercent, setRiskPercent] = useState<string>('1.5');
+  const [riskPercent, setRiskPercent] = useState<string>('1');
+  const [showPlanDetails, setShowPlanDetails] = useState(false);
 
   const plan = analysis.tradePlan;
   const optimal = analysis.optimalSlTp;
@@ -71,63 +72,59 @@ export function TradePlanPanel({
         ? 'bg-rose-500/10 border-rose-500/30'
         : 'bg-[#151C27] border-[#253041]';
 
-  // Position of bipolar score marker (-100..+100 mapped to 0%..100%)
-  const meterPct = Math.max(2, Math.min(98, (analysis.score + 100) / 2));
+  // Position of market balance meter (-100..+100 mapped to 4%..96%)
+  const meterPct = Math.max(4, Math.min(96, (analysis.score + 100) / 2));
 
-  const basisLabel =
-    optimal?.sampleBasis === 'LONG'
-      ? 'Long setups'
-      : optimal?.sampleBasis === 'SHORT'
-        ? 'Short setups'
-        : 'All setups';
+  const strengthLabel =
+    analysis.action === 'NEUTRAL'
+      ? 'Mixed market — best to wait'
+      : Math.abs(analysis.score) >= 50
+        ? 'Strong setup'
+        : 'Clear setup';
+
+  const checksLabel =
+    analysis.action === 'LONG'
+      ? `${analysis.bullishCount} of ${analysis.factors.length} checks say Buy`
+      : analysis.action === 'SHORT'
+        ? `${analysis.bearishCount} of ${analysis.factors.length} checks say Sell`
+        : `${analysis.bullishCount} Buy · ${analysis.bearishCount} Sell · ${analysis.neutralCount} Wait`;
+
+  const plainSummary =
+    analysis.action === 'LONG'
+      ? `${analysis.bullishCount} of ${analysis.factors.length} market checks point up. You can look to buy near the current price with a safety stop below support.`
+      : analysis.action === 'SHORT'
+        ? `${analysis.bearishCount} of ${analysis.factors.length} market checks point down. Avoid buying right now, or consider selling with a safety stop above resistance.`
+        : `Signals are split (${analysis.bullishCount} say buy, ${analysis.bearishCount} say sell). Best to wait until more checks agree on a clear direction.`;
 
   return (
     <div className="space-y-4">
-      {/* Primary Signal Verdict Card */}
+      {/* 1. Clear Plain-English Verdict */}
       <section className={`rounded-lg border p-5 ${verdictSurface}`} aria-label="Trade signal verdict">
-        <div className="flex items-start justify-between gap-4">
-          <div>
-            <div className="text-xs text-slate-400">
-              {displaySymbol} trade setup
-            </div>
-            <div className={`mt-1 flex items-center gap-2 text-2xl font-semibold tracking-tight ${verdictAccent}`}>
-              {analysis.action === 'LONG' && <ArrowUpRight className="w-6 h-6 shrink-0" aria-hidden="true" />}
-              {analysis.action === 'SHORT' && <ArrowDownRight className="w-6 h-6 shrink-0" aria-hidden="true" />}
-              {analysis.action === 'NEUTRAL' && <Minus className="w-6 h-6 shrink-0" aria-hidden="true" />}
-              <span data-testid="signal-verdict">
-                {analysis.action === 'LONG'
-                  ? 'Enter Long'
-                  : analysis.action === 'SHORT'
-                    ? 'Enter Short'
-                    : 'Stand Aside'}
-              </span>
-            </div>
-            <div className="mt-1 text-xs text-slate-400">
-              <span>{analysis.tier}</span>
-              <span aria-hidden="true"> · </span>
-              <span>
-                {analysis.bullishCount} bullish / {analysis.bearishCount} bearish / {analysis.neutralCount} neutral
-              </span>
-            </div>
-          </div>
-
-          <div className="text-right font-mono tabular-nums shrink-0">
-            <div className="text-xs text-slate-400">Confluence</div>
-            <div className={`text-2xl font-semibold ${verdictAccent}`}>
-              {formatSignedScore(analysis.score)}
-            </div>
-            <div className="text-[11px] text-slate-400">
-              out of ±100
-            </div>
-          </div>
+        <div className="text-xs text-slate-400">
+          {displaySymbol} Signal
+        </div>
+        <div className={`mt-1 flex items-center gap-2 text-2xl font-semibold tracking-tight ${verdictAccent}`}>
+          {analysis.action === 'LONG' && <ArrowUpRight className="w-6 h-6 shrink-0" aria-hidden="true" />}
+          {analysis.action === 'SHORT' && <ArrowDownRight className="w-6 h-6 shrink-0" aria-hidden="true" />}
+          {analysis.action === 'NEUTRAL' && <Minus className="w-6 h-6 shrink-0" aria-hidden="true" />}
+          <span data-testid="signal-verdict">
+            {analysis.action === 'LONG'
+              ? 'Buy (Long)'
+              : analysis.action === 'SHORT'
+                ? 'Sell (Short)'
+                : 'Wait'}
+          </span>
+        </div>
+        <div className="mt-1 text-xs text-slate-300">
+          {strengthLabel} · {checksLabel}
         </div>
 
-        {/* Bipolar Confluence Bar */}
+        {/* Simple Sell / Wait / Buy Bar */}
         <div className="mt-4">
           <div className="flex items-center justify-between text-[11px] text-slate-500 mb-1.5">
-            <span>Short bias (-100)</span>
-            <span>Neutral (0)</span>
-            <span>Long bias (+100)</span>
+            <span>Sell</span>
+            <span>Wait</span>
+            <span>Buy</span>
           </div>
           <div className="relative h-2 w-full rounded-full bg-[#0B0F14] overflow-hidden border border-[#1E2733]">
             <div className="absolute inset-y-0 left-0 w-1/2 bg-gradient-to-r from-rose-500/45 to-transparent" />
@@ -140,214 +137,207 @@ export function TradePlanPanel({
           </div>
         </div>
 
-        <p className="mt-4 text-xs text-slate-300 leading-relaxed">{analysis.summary}</p>
+        <p className="mt-3.5 text-xs text-slate-300 leading-relaxed">{plainSummary}</p>
       </section>
 
-      {/* Best Historical Success-Rate SL & TP Optimizer */}
-      {optimal && (
+      {/* 2. Unified Trade Plan (Entry, Stop Loss & Take Profit) */}
+      {(plan || optimal) && (
         <section
           className="bg-[#111720] border border-[#1E2733] rounded-lg p-5"
-          aria-label="Best success rate stop loss and take profit"
+          aria-label="Trade plan stop loss and take profit"
         >
           <div className="flex items-center justify-between gap-2 mb-3">
-            <h3 className="text-sm font-semibold text-slate-100">Best Win-Rate SL / TP</h3>
-            {onToggleOptimalPlan && (
-              <button
-                type="button"
-                onClick={onToggleOptimalPlan}
-                aria-pressed={optimalActive}
-                className={`px-2.5 py-1 text-[11px] font-medium rounded border transition-colors whitespace-nowrap shrink-0 ${
-                  optimalActive
-                    ? 'bg-emerald-500/15 border-emerald-500/40 text-emerald-300'
-                    : 'bg-[#151D28] border-[#253142] text-slate-300 hover:text-white'
-                }`}
+            <h3 className="text-sm font-semibold text-slate-100">Trade Plan</h3>
+            {optimal && onToggleOptimalPlan && (
+              <div
+                className="flex items-center p-0.5 bg-[#0B0F14] rounded-md border border-[#1E2733]"
+                role="group"
+                aria-label="Stop loss and target mode"
               >
-                {optimalActive ? 'Applied on chart' : 'Apply to chart'}
-              </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (!useOptimalPlan) onToggleOptimalPlan();
+                  }}
+                  className={`px-2 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                    optimalActive
+                      ? 'bg-emerald-500/20 text-emerald-300'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Best Win-Rate
+                </button>
+                <button
+                  type="button"
+                  onClick={() => {
+                    if (useOptimalPlan) onToggleOptimalPlan();
+                  }}
+                  className={`px-2 py-1 text-[11px] font-medium rounded transition-colors whitespace-nowrap ${
+                    !optimalActive
+                      ? 'bg-[#1D2634] text-slate-100'
+                      : 'text-slate-400 hover:text-slate-200'
+                  }`}
+                >
+                  Standard
+                </button>
+              </div>
             )}
           </div>
 
-          <div className="pb-3 border-b border-[#1A2330]">
-            <div className="text-[11px] text-slate-500">
-              Historical success rate ({basisLabel})
-            </div>
-            <div className="mt-1 flex items-end justify-between gap-3">
-              <div
-                data-testid="best-win-rate"
-                className={`text-2xl font-semibold font-mono tabular-nums leading-none ${
-                  optimal.winRatePct >= 55 ? 'text-emerald-400' : 'text-slate-100'
-                }`}
-              >
-                {optimal.winRatePct.toFixed(1)}%
-              </div>
-              <div className="text-right text-[11px] font-mono tabular-nums text-slate-400 shrink-0">
-                <div className="whitespace-nowrap">
-                  {optimal.wins}W / {optimal.losses}L · {optimal.totalTrades} trades
-                </div>
+          {optimal && (
+            <div className="pb-3 mb-1 border-b border-[#1A2330] flex items-end justify-between gap-3">
+              <div>
+                <div className="text-[11px] text-slate-400">Past win rate</div>
                 <div
-                  className={`whitespace-nowrap mt-0.5 ${
-                    optimal.expectancyR >= 0 ? 'text-emerald-400' : 'text-rose-400'
+                  data-testid="best-win-rate"
+                  className={`text-xl font-semibold font-mono tabular-nums leading-tight ${
+                    optimal.winRatePct >= 55 ? 'text-emerald-400' : 'text-slate-100'
                   }`}
                 >
-                  EV {optimal.expectancyR >= 0 ? '+' : ''}
-                  {optimal.expectancyR.toFixed(2)}R
-                  {optimal.profitFactor !== null && ` · PF ${optimal.profitFactor.toFixed(2)}`}
+                  {optimal.winRatePct.toFixed(1)}%
                 </div>
               </div>
-            </div>
-          </div>
-
-          <div className="divide-y divide-[#1A2330] text-xs font-mono tabular-nums">
-            <div className="py-2.5 flex items-center justify-between gap-2">
-              <span className="font-sans text-slate-400">
-                Stop Loss ({optimal.stopAtrMultiplier}x ATR)
-              </span>
-              <span className="text-rose-400 font-medium" data-testid="best-sl-price">
-                {formatPrice(optimal.stopLoss, decimals)}
-                <span className="text-slate-500 ml-1.5">
-                  ({optimal.projectedAction === 'LONG' ? '-' : '+'}
-                  {optimal.stopPercent.toFixed(2)}%)
-                </span>
-              </span>
-            </div>
-            <div className="py-2.5 flex items-center justify-between gap-2">
-              <span className="font-sans text-slate-400">
-                Take Profit ({optimal.targetRMultiple}R)
-              </span>
-              <span className="text-emerald-400 font-medium" data-testid="best-tp-price">
-                {formatPrice(optimal.takeProfit, decimals)}
-                <span className="text-slate-500 ml-1.5">
-                  ({optimal.projectedAction === 'LONG' ? '+' : '-'}
-                  {optimal.takeProfitPercent.toFixed(2)}%)
-                </span>
-              </span>
-            </div>
-          </div>
-
-          {optimal.topCandidates.length > 1 && (
-            <div className="mt-2 pt-2.5 border-t border-[#1A2330]">
-              <div className="text-[11px] text-slate-500 mb-1.5">
-                Top tested brackets ({optimal.evaluatedCombos} combos)
+              <div className="text-right text-[11px] text-slate-400 font-mono tabular-nums">
+                <div>
+                  {optimal.wins} wins · {optimal.losses} losses
+                </div>
+                <div className="text-slate-500 font-sans">
+                  from {optimal.totalTrades} past setups
+                </div>
               </div>
-              <table className="w-full text-[11px] font-mono tabular-nums">
-                <thead>
-                  <tr className="text-slate-500 border-b border-[#18202C]">
-                    <th className="py-1 text-left font-sans font-medium">SL</th>
-                    <th className="py-1 text-left font-sans font-medium">TP</th>
-                    <th className="py-1 text-right font-sans font-medium">Win %</th>
-                    <th className="py-1 text-right font-sans font-medium">EV</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-[#18202C]">
-                  {optimal.topCandidates.map((c, idx) => (
-                    <tr
-                      key={`${c.stopAtrMultiplier}-${c.targetRMultiple}`}
-                      className={idx === 0 ? 'text-slate-100' : 'text-slate-400'}
-                    >
-                      <td className="py-1">{c.stopAtrMultiplier}x ATR</td>
-                      <td className="py-1">{c.targetRMultiple}R</td>
-                      <td className={`py-1 text-right ${idx === 0 ? 'text-emerald-400 font-medium' : ''}`}>
-                        {c.winRatePct.toFixed(1)}%
-                      </td>
-                      <td className={`py-1 text-right ${c.expectancyR >= 0 ? 'text-emerald-400' : 'text-rose-400'}`}>
-                        {c.expectancyR >= 0 ? '+' : ''}
-                        {c.expectancyR.toFixed(2)}R
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
             </div>
           )}
 
-          <p className="mt-2.5 text-[11px] text-slate-500 leading-relaxed">
-            {analysis.action === 'NEUTRAL'
-              ? `Signal is neutral; prices reflect a reference ${optimal.projectedAction} bracket.`
-              : `Optimized strictly forward on historical signals (SL wins ties).`}{' '}
-            {optimal.totalTrades < 8 ? 'Small sample — treat as indicative.' : ''}
-          </p>
-        </section>
-      )}
-
-      {/* Actionable Price Levels */}
-      {plan && (
-        <section className="bg-[#111720] border border-[#1E2733] rounded-lg p-5">
-          <div className="flex items-center justify-between mb-3">
-            <h3 className="text-sm font-semibold text-slate-100">
-              {plan.action === 'NEUTRAL' ? 'Key Breakout Reference Levels' : 'Standard Execution Levels'}
-            </h3>
-            {analysis.latestIndicators.atrPercent !== null && (
-              <span className="text-[11px] font-mono tabular-nums text-slate-400">
-                ATR {analysis.latestIndicators.atrPercent.toFixed(2)}%
-              </span>
-            )}
-          </div>
-
           <div className="divide-y divide-[#1A2330] text-xs font-mono tabular-nums">
+            {plan && (
+              <div className="py-2.5 flex items-center justify-between gap-2">
+                <span className="font-sans text-slate-400">Entry Price</span>
+                <span className="text-slate-100 font-medium">
+                  {formatPrice(plan.entryPrice, decimals)}
+                </span>
+              </div>
+            )}
+
             <div className="py-2.5 flex items-center justify-between gap-2">
-              <span className="font-sans text-slate-400">
-                {plan.action === 'NEUTRAL' ? 'Current Reference' : 'Entry Zone'}
-              </span>
-              <span className="text-slate-100 font-medium">
-                {formatPrice(plan.entryLow, decimals)} – {formatPrice(plan.entryHigh, decimals)}
+              <span className="font-sans text-slate-400">Stop Loss (Safety Exit)</span>
+              <span
+                className="text-rose-400 font-medium"
+                data-testid={optimal ? 'best-sl-price' : undefined}
+              >
+                {optimalActive && optimal
+                  ? formatPrice(optimal.stopLoss, decimals)
+                  : plan
+                    ? formatPrice(plan.stopLoss, decimals)
+                    : '—'}
+                <span className="text-slate-500 ml-1.5">
+                  ({(optimalActive && optimal ? optimal.projectedAction : plan?.action) === 'LONG' ? '-' : '+'}
+                  {(optimalActive && optimal ? optimal.stopPercent : plan?.stopPercent ?? 0).toFixed(2)}%)
+                </span>
               </span>
             </div>
+
             <div className="py-2.5 flex items-center justify-between gap-2">
-              <span className="font-sans text-slate-400">
-                {plan.action === 'NEUTRAL' ? 'Support Trigger' : 'Stop Loss'}
-              </span>
-              <span className="text-rose-400 font-medium">
-                {formatPrice(plan.stopLoss, decimals)}
-                {plan.action !== 'NEUTRAL' && (
-                  <span className="text-slate-500 ml-1.5">(-{plan.stopPercent.toFixed(2)}%)</span>
+              <span className="font-sans text-slate-400">Take Profit (Goal)</span>
+              <span
+                className="text-emerald-400 font-medium"
+                data-testid={optimal ? 'best-tp-price' : undefined}
+              >
+                {optimalActive && optimal
+                  ? formatPrice(optimal.takeProfit, decimals)
+                  : plan
+                    ? formatPrice(plan.tp2, decimals)
+                    : '—'}
+                {optimalActive && optimal && (
+                  <span className="text-slate-500 ml-1.5">
+                    ({optimal.projectedAction === 'LONG' ? '+' : '-'}
+                    {optimal.takeProfitPercent.toFixed(2)}%)
+                  </span>
                 )}
               </span>
             </div>
-            <div className="py-2.5 flex items-center justify-between gap-2">
-              <span className="font-sans text-slate-400">
-                {plan.action === 'NEUTRAL' ? 'Resistance Trigger' : 'Take Profit 1 (1.5R)'}
-              </span>
-              <span className="text-emerald-400 font-medium">
-                {formatPrice(plan.tp1, decimals)}
-              </span>
-            </div>
-            <div className="py-2.5 flex items-center justify-between gap-2">
-              <span className="font-sans text-slate-400">Take Profit 2 (2.5R)</span>
-              <span className="text-emerald-400 font-medium">
-                {formatPrice(plan.tp2, decimals)}
-              </span>
-            </div>
-            <div className="py-2.5 flex items-center justify-between gap-2">
-              <span className="font-sans text-slate-400">Take Profit 3 (3.5R)</span>
-              <span className="text-emerald-300 font-medium">
-                {formatPrice(plan.tp3, decimals)}
-              </span>
-            </div>
-            <div className="py-2.5 flex items-center justify-between gap-2">
-              <span className="font-sans text-slate-400">Risk / Reward (TP2)</span>
-              <span className="text-slate-100">1 : {plan.riskRewardTp2.toFixed(2)}</span>
-            </div>
           </div>
 
-          <p className="mt-3 pt-3 border-t border-[#1A2330] text-[11px] text-slate-400 leading-relaxed">
-            {plan.invalidationRule}
-          </p>
+          <button
+            type="button"
+            onClick={() => setShowPlanDetails((v) => !v)}
+            aria-expanded={showPlanDetails}
+            className="mt-3 pt-2.5 border-t border-[#1A2330] w-full flex items-center justify-between text-[11px] text-slate-400 hover:text-slate-200 transition-colors"
+          >
+            <span>{showPlanDetails ? 'Hide extra levels' : 'More targets & tested history'}</span>
+            {showPlanDetails ? (
+              <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+            ) : (
+              <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+            )}
+          </button>
+
+          {showPlanDetails && (
+            <div className="mt-3 pt-3 border-t border-[#1A2330] space-y-3 text-xs">
+              {plan && (
+                <div className="space-y-1.5 font-mono tabular-nums text-[11px]">
+                  <div className="flex justify-between text-slate-400">
+                    <span className="font-sans">Target 1 (Conservative)</span>
+                    <span className="text-emerald-400">{formatPrice(plan.tp1, decimals)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span className="font-sans">Target 2 (Standard)</span>
+                    <span className="text-emerald-400">{formatPrice(plan.tp2, decimals)}</span>
+                  </div>
+                  <div className="flex justify-between text-slate-400">
+                    <span className="font-sans">Target 3 (Extended)</span>
+                    <span className="text-emerald-300">{formatPrice(plan.tp3, decimals)}</span>
+                  </div>
+                  <p className="pt-1 font-sans text-slate-500 leading-relaxed">
+                    {plan.invalidationRule}
+                  </p>
+                </div>
+              )}
+
+              {optimal && optimal.topCandidates.length > 1 && (
+                <div className="pt-2 border-t border-[#18202C]">
+                  <div className="text-[11px] text-slate-400 mb-1.5">
+                    Top tested stop &amp; target pairs
+                  </div>
+                  <table className="w-full text-[11px] font-mono tabular-nums">
+                    <thead>
+                      <tr className="text-slate-500 border-b border-[#18202C]">
+                        <th className="py-1 text-left font-sans font-medium">Stop</th>
+                        <th className="py-1 text-left font-sans font-medium">Reward</th>
+                        <th className="py-1 text-right font-sans font-medium">Win Rate</th>
+                      </tr>
+                    </thead>
+                    <tbody className="divide-y divide-[#18202C]">
+                      {optimal.topCandidates.slice(0, 3).map((c, idx) => (
+                        <tr
+                          key={`${c.stopAtrMultiplier}-${c.targetRMultiple}`}
+                          className={idx === 0 ? 'text-slate-100' : 'text-slate-400'}
+                        >
+                          <td className="py-1">{c.stopAtrMultiplier}x volatility</td>
+                          <td className="py-1">{c.targetRMultiple}x risk</td>
+                          <td className={`py-1 text-right ${idx === 0 ? 'text-emerald-400 font-medium' : ''}`}>
+                            {c.winRatePct.toFixed(1)}%
+                          </td>
+                        </tr>
+                      ))}
+                    </tbody>
+                  </table>
+                </div>
+              )}
+            </div>
+          )}
         </section>
       )}
 
-      {/* Position Sizing Calculator */}
+      {/* 3. Simple Trade Size Calculator */}
       {plan && (
         <section className="bg-[#111720] border border-[#1E2733] rounded-lg p-5">
           <div className="flex items-center justify-between gap-2 mb-3">
-            <h3 className="text-sm font-semibold text-slate-100">Position Size Calculator</h3>
-            <span className="text-[11px] text-slate-500">
-              {optimalActive ? 'Best SL/TP' : 'Standard SL/TP'}
-            </span>
+            <h3 className="text-sm font-semibold text-slate-100">Trade Size Calculator</h3>
           </div>
           <div className="grid grid-cols-2 gap-3">
             <div>
               <label htmlFor="calc-capital" className="block text-[11px] text-slate-400 mb-1">
-                Account capital ($)
+                Your balance ($)
               </label>
               <input
                 id="calc-capital"
@@ -379,11 +369,7 @@ export function TradePlanPanel({
           {sizing && sizing.valid ? (
             <div className="mt-4 pt-3 border-t border-[#1A2330] grid grid-cols-2 gap-y-2.5 gap-x-4 text-xs font-mono tabular-nums">
               <div>
-                <div className="font-sans text-[11px] text-slate-500">Max loss at SL</div>
-                <div className="text-rose-400 font-medium">-${sizing.riskAmount.toFixed(2)}</div>
-              </div>
-              <div>
-                <div className="font-sans text-[11px] text-slate-500">Position size</div>
+                <div className="font-sans text-[11px] text-slate-500">Suggested size</div>
                 <div className="text-slate-100 font-medium" data-testid="calc-units">
                   {sizing.units >= 100
                     ? sizing.units.toFixed(2)
@@ -394,22 +380,23 @@ export function TradePlanPanel({
                 </div>
               </div>
               <div>
-                <div className="font-sans text-[11px] text-slate-500">Notional value</div>
-                <div className="text-slate-100">
-                  ${sizing.positionValue.toLocaleString('en-US', { maximumFractionDigits: 0 })}
-                  <span className="text-slate-500 ml-1">({sizing.leverageRequired.toFixed(2)}x)</span>
-                </div>
+                <div className="font-sans text-[11px] text-slate-500">Max loss if stopped</div>
+                <div className="text-rose-400 font-medium">-${sizing.riskAmount.toFixed(2)}</div>
               </div>
               <div>
-                <div className="font-sans text-[11px] text-slate-500">
-                  {optimalActive ? `Profit at TP (${optimal?.targetRMultiple}R)` : 'Profit at TP2'}
-                </div>
+                <div className="font-sans text-[11px] text-slate-500">Goal profit at TP</div>
                 <div className="text-emerald-400 font-medium">+${sizing.profitAtTp2.toFixed(2)}</div>
+              </div>
+              <div>
+                <div className="font-sans text-[11px] text-slate-500">Trade value</div>
+                <div className="text-slate-300">
+                  ${sizing.positionValue.toLocaleString('en-US', { maximumFractionDigits: 0 })}
+                </div>
               </div>
             </div>
           ) : (
             <p className="mt-3 text-[11px] text-slate-500">
-              Enter positive capital and risk values to calculate sizing.
+              Enter your balance and risk % above.
             </p>
           )}
         </section>
@@ -436,56 +423,106 @@ interface FactorBreakdownProps {
   analysis: MarketAnalysis;
 }
 
+const SIMPLE_FACTOR_NAMES: Record<string, string> = {
+  trend: 'Price Trend',
+  momentum: 'Buying Pressure',
+  macd: 'Momentum Shift',
+  volatility: 'Price Stretch',
+  volume: 'Trading Volume',
+  structure: 'Support & Ceiling',
+};
+
+function getSimpleFactorMeaning(id: string, bias: 'LONG' | 'SHORT' | 'NEUTRAL'): string {
+  switch (id) {
+    case 'trend':
+      return bias === 'LONG'
+        ? 'Short-term price averages are rising above longer-term averages.'
+        : bias === 'SHORT'
+          ? 'Short-term price averages are falling below longer-term averages.'
+          : 'Trend lines are close together, showing sideways movement.';
+    case 'momentum':
+      return bias === 'LONG'
+        ? 'Buying pressure is healthy with room to move higher.'
+        : bias === 'SHORT'
+          ? 'Selling pressure is stronger or price has stretched too high.'
+          : 'Buying and selling pressure look balanced right now.';
+    case 'macd':
+      return bias === 'LONG'
+        ? 'Upward momentum is picking up speed.'
+        : bias === 'SHORT'
+          ? 'Downward momentum is picking up speed.'
+          : 'Momentum is flat with no strong push either way.';
+    case 'volatility':
+      return bias === 'LONG'
+        ? 'Price sits in a healthy range with room to rise.'
+        : bias === 'SHORT'
+          ? 'Price is stretched near the top of its recent range.'
+          : 'Price is near the middle of its normal recent range.';
+    case 'volume':
+      return bias === 'LONG'
+        ? 'Strong trading activity supports the move higher.'
+        : bias === 'SHORT'
+          ? 'Heavy trading activity backs up the move lower.'
+          : 'Trading activity is normal or quiet right now.';
+    case 'structure':
+      return bias === 'LONG'
+        ? 'Price is near a recent floor (support) where buyers often step in.'
+        : bias === 'SHORT'
+          ? 'Price is near a recent ceiling (resistance) where rallies often pause.'
+          : 'Price sits roughly halfway between its recent floor and ceiling.';
+    default:
+      return '';
+  }
+}
+
 export function FactorBreakdown({ analysis }: FactorBreakdownProps) {
+  const [showNumbers, setShowNumbers] = useState(false);
+
   return (
     <section className="bg-[#111720] border border-[#1E2733] rounded-lg overflow-hidden">
       <div className="px-5 py-3.5 border-b border-[#1E2733] flex flex-wrap items-center justify-between gap-2">
-        <h3 className="text-sm font-semibold text-slate-100">Indicator Confluence Breakdown</h3>
-        <span className="text-xs text-slate-400">
-          Weighted model across 6 independent technical factors
-        </span>
+        <div>
+          <h3 className="text-sm font-semibold text-slate-100">Why This Signal?</h3>
+          <p className="text-xs text-slate-400 mt-0.5">
+            6 simple checks combined into one clear Buy, Sell, or Wait signal
+          </p>
+        </div>
+        <button
+          type="button"
+          onClick={() => setShowNumbers((v) => !v)}
+          aria-expanded={showNumbers}
+          className="text-xs font-medium text-blue-400 hover:text-blue-300 whitespace-nowrap"
+        >
+          {showNumbers ? 'Hide numbers' : 'Show numbers'}
+        </button>
       </div>
 
       <div className="overflow-x-auto">
         <table className="w-full text-left border-collapse">
           <thead>
             <tr className="border-b border-[#1A2330] text-[11px] font-medium text-slate-500">
-              <th className="py-2.5 px-5">Factor</th>
-              <th className="py-2.5 px-3">Reading</th>
-              <th className="py-2.5 px-3">Bias</th>
-              <th className="py-2.5 px-3 text-right">Weight</th>
-              <th className="py-2.5 px-3 text-right">Score</th>
-              <th className="py-2.5 px-5 hidden md:table-cell">Rationale</th>
+              <th className="py-2.5 px-5">Check</th>
+              <th className="py-2.5 px-3">Signal</th>
+              {showNumbers && <th className="py-2.5 px-3">Reading</th>}
+              <th className="py-2.5 px-5">What it means</th>
             </tr>
           </thead>
           <tbody className="divide-y divide-[#18202C] text-xs">
             {analysis.factors.map((f) => (
               <tr key={f.id} className="hover:bg-[#141B26] transition-colors">
                 <td className="py-3 px-5 font-medium text-slate-100 whitespace-nowrap">
-                  {f.name}
+                  {SIMPLE_FACTOR_NAMES[f.id] ?? f.name}
                 </td>
-                <td className="py-3 px-3 font-mono tabular-nums text-slate-300 whitespace-nowrap">
-                  {f.reading}
-                </td>
-                <td className="py-3 px-3">
+                <td className="py-3 px-3 whitespace-nowrap">
                   <SignalText action={f.bias} />
                 </td>
-                <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-400 whitespace-nowrap">
-                  {Math.round(f.weight * 100)}%
-                </td>
-                <td
-                  className={`py-3 px-3 text-right font-mono tabular-nums font-medium whitespace-nowrap ${
-                    f.score >= 15
-                      ? 'text-emerald-400'
-                      : f.score <= -15
-                        ? 'text-rose-400'
-                        : 'text-slate-400'
-                  }`}
-                >
-                  {formatSignedScore(f.score)}
-                </td>
-                <td className="py-3 px-5 text-slate-400 hidden md:table-cell leading-relaxed">
-                  {f.explanation}
+                {showNumbers && (
+                  <td className="py-3 px-3 font-mono tabular-nums text-slate-300 whitespace-nowrap">
+                    {f.reading}
+                  </td>
+                )}
+                <td className="py-3 px-5 text-slate-400 leading-relaxed">
+                  {showNumbers ? f.explanation : getSimpleFactorMeaning(f.id, f.bias) || f.explanation}
                 </td>
               </tr>
             ))}

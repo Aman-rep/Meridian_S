@@ -2,7 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { Search, X } from 'lucide-react';
 import { WATCHLIST, formatPrice, formatSignedPercent, isValidSymbol } from '../lib/markets';
 import { AssetClass, ScannerRow, SignalAction } from '../lib/types';
-import { SignalText, formatSignedScore } from './SignalLabel';
+import { SignalText } from './SignalLabel';
 
 interface WatchlistSidebarProps {
   selectedSymbol: string;
@@ -15,7 +15,11 @@ interface WatchlistSidebarProps {
 
 type SignalFilter = 'ALL' | SignalAction;
 
-const GROUPS: AssetClass[] = ['Crypto', 'Equities', 'ETFs & Macro'];
+const GROUPS: { key: AssetClass; label: string }[] = [
+  { key: 'Crypto', label: 'Crypto' },
+  { key: 'Equities', label: 'Stocks' },
+  { key: 'ETFs & Macro', label: 'Gold, FX & Funds' },
+];
 
 export function WatchlistSidebar({
   selectedSymbol,
@@ -58,7 +62,7 @@ export function WatchlistSidebar({
     const cleaned = query.trim().toUpperCase();
     if (!cleaned) return;
     if (!isValidSymbol(cleaned)) {
-      setCustomError('Use a valid ticker (e.g. BTC-USD, AAPL, EURUSD=X).');
+      setCustomError('Try a symbol like BTC-USD, AAPL, or EURUSD=X.');
       return;
     }
     setCustomError(null);
@@ -71,13 +75,13 @@ export function WatchlistSidebar({
       {/* Header & Search */}
       <div className="p-4 border-b border-[#1E2733]">
         <div className="flex items-center justify-between mb-3">
-          <h2 className="text-xs font-semibold tracking-wider uppercase text-slate-400">
-            Watchlist
+          <h2 className="text-xs font-semibold text-slate-300">
+            Markets
           </h2>
           <button
             type="button"
             onClick={onCloseMobile}
-            aria-label="Close watchlist"
+            aria-label="Close markets drawer"
             className="lg:hidden p-1.5 rounded-md text-slate-400 hover:text-slate-100 hover:bg-slate-800 transition-colors"
           >
             <X className="w-4 h-4" />
@@ -86,7 +90,7 @@ export function WatchlistSidebar({
 
         <form onSubmit={handleSubmitLookup} className="space-y-2">
           <label htmlFor="watchlist-search" className="sr-only">
-            Filter watchlist or enter any ticker symbol
+            Search markets or enter a ticker symbol
           </label>
           <div className="relative">
             <Search
@@ -101,7 +105,7 @@ export function WatchlistSidebar({
                 setQuery(e.target.value);
                 if (customError) setCustomError(null);
               }}
-              placeholder="Filter or load ticker…"
+              placeholder="Search Bitcoin, Gold, Apple…"
               className="w-full h-9 pl-8 pr-3 text-xs bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100 placeholder:text-slate-500 focus:border-blue-500 transition-colors"
             />
           </div>
@@ -113,16 +117,16 @@ export function WatchlistSidebar({
               type="submit"
               className="w-full py-1.5 px-3 text-xs font-medium text-white bg-blue-600 hover:bg-blue-500 rounded-md transition-colors whitespace-nowrap"
             >
-              Load {query.trim().toUpperCase()}
+              Open {query.trim().toUpperCase()}
             </button>
           )}
         </form>
 
-        {/* Interactive filter segmented control */}
+        {/* Simple filter bar */}
         <div className="grid grid-cols-4 gap-1 mt-3 p-0.5 bg-[#0B0F14] rounded-md border border-[#1E2733]">
           {(['ALL', 'LONG', 'SHORT', 'NEUTRAL'] as SignalFilter[]).map((tab) => {
             const active = signalFilter === tab;
-            const label = tab === 'ALL' ? 'All' : tab === 'LONG' ? 'Long' : tab === 'SHORT' ? 'Short' : 'Wait';
+            const label = tab === 'ALL' ? 'All' : tab === 'LONG' ? 'Buy' : tab === 'SHORT' ? 'Sell' : 'Wait';
             return (
               <button
                 key={tab}
@@ -147,8 +151,8 @@ export function WatchlistSidebar({
           <div className="p-5 text-center">
             <p className="text-xs text-slate-400">
               {scannerLoading
-                ? 'Analyzing markets for matching signals…'
-                : 'No watchlist instruments match this filter.'}
+                ? 'Checking markets…'
+                : 'No markets match this filter.'}
             </p>
             {signalFilter !== 'ALL' && (
               <button
@@ -156,19 +160,19 @@ export function WatchlistSidebar({
                 onClick={() => setSignalFilter('ALL')}
                 className="mt-2 text-xs font-medium text-blue-400 hover:text-blue-300"
               >
-                Show all symbols
+                Show all markets
               </button>
             )}
           </div>
         ) : (
           GROUPS.map((group) => {
-            const items = filteredItems.filter((item) => item.assetClass === group);
+            const items = filteredItems.filter((item) => item.assetClass === group.key);
             if (items.length === 0) return null;
 
             return (
-              <div key={group} className="py-2">
+              <div key={group.key} className="py-2">
                 <div className="px-4 py-1.5 text-[11px] font-medium text-slate-500">
-                  {group}
+                  {group.label}
                 </div>
                 <div>
                   {items.map((item) => {
@@ -182,36 +186,30 @@ export function WatchlistSidebar({
                           onSelectSymbol(item.symbol);
                           onCloseMobile();
                         }}
-                        className={`w-full px-4 py-2.5 text-left transition-colors flex items-center justify-between gap-2 border-b border-transparent ${
+                        className={`w-full px-4 py-2.5 text-left transition-colors flex items-center justify-between gap-2 ${
                           isSelected
                             ? 'bg-[#172130] text-slate-50'
                             : 'hover:bg-[#131A24] text-slate-200'
                         }`}
                       >
                         <div className="min-w-0">
-                          <div className="flex items-center gap-1.5">
-                            <span
-                              className={`text-xs font-semibold truncate ${
-                                isSelected ? 'text-white' : 'text-slate-100'
-                              }`}
-                            >
-                              {item.displaySymbol}
-                            </span>
+                          <div
+                            className={`text-xs font-semibold truncate ${
+                              isSelected ? 'text-white' : 'text-slate-100'
+                            }`}
+                          >
+                            {item.name}
                           </div>
-                          <div className="text-[11px] text-slate-500 truncate mt-0.5">
+                          <div className="text-[11px] text-slate-500 truncate mt-0.5 flex items-center gap-1.5">
+                            <span>{item.displaySymbol}</span>
                             {row ? (
-                              <span className="inline-flex items-center gap-1.5">
-                                <SignalText action={row.action} showIcon={false} className="text-[11px]" />
+                              <>
                                 <span aria-hidden="true">·</span>
-                                <span className="font-mono tabular-nums text-slate-400">
-                                  {formatSignedScore(row.score)}
-                                </span>
-                              </span>
+                                <SignalText action={row.action} showIcon={false} className="text-[11px]" />
+                              </>
                             ) : scannerLoading ? (
-                              'Scanning…'
-                            ) : (
-                              item.name
-                            )}
+                              <span>· Checking…</span>
+                            ) : null}
                           </div>
                         </div>
 
@@ -241,10 +239,10 @@ export function WatchlistSidebar({
         )}
       </div>
 
-      {/* Tip footer */}
+      {/* Simple Footer Tip */}
       <div className="px-4 py-3 border-t border-[#1E2733] text-[11px] text-slate-500 leading-relaxed">
-        Type any equity (e.g. <span className="font-mono text-slate-400">AMZN</span>) or crypto pair (e.g.{' '}
-        <span className="font-mono text-slate-400">DOGE-USD</span>) above and press Enter.
+        Search any stock (like <span className="font-mono text-slate-400">TSLA</span>) or crypto (like{' '}
+        <span className="font-mono text-slate-400">DOGE-USD</span>) above.
       </div>
     </div>
   );
@@ -252,7 +250,7 @@ export function WatchlistSidebar({
   return (
     <>
       {/* Desktop rail */}
-      <aside className="hidden lg:block w-[256px] shrink-0 h-[calc(100vh-56px)] sticky top-[56px]">
+      <aside className="hidden lg:block w-[248px] shrink-0 h-[calc(100vh-56px)] sticky top-[56px]">
         {sidebarContent}
       </aside>
 

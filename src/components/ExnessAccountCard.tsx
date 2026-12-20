@@ -52,7 +52,7 @@ const FRIENDLY_MARKETS: { symbol: string; label: string }[] = [
 ];
 
 const SIMPLE_SAFETY_LEVELS: {
-  id: 'ultra' | 'gentle' | 'balanced';
+  id: 'ultra' | 'gentle' | 'balanced' | 'offensive';
   title: string;
   subtitle: string;
   riskPercent: number;
@@ -60,6 +60,7 @@ const SIMPLE_SAFETY_LEVELS: {
   maxDailyLossPercent: number;
   maxOpenPositions: number;
   minScore: number;
+  accent?: 'amber';
 }[] = [
   {
     id: 'ultra',
@@ -90,6 +91,17 @@ const SIMPLE_SAFETY_LEVELS: {
     maxDailyLossPercent: 1.0,
     maxOpenPositions: 2,
     minScore: 30,
+  },
+  {
+    id: 'offensive',
+    title: 'Offensive',
+    subtitle: '1.00% risk · bold & active',
+    riskPercent: 1.0,
+    maxLots: 0.5,
+    maxDailyLossPercent: 3.0,
+    maxOpenPositions: 3,
+    minScore: 25,
+    accent: 'amber',
   },
 ];
 
@@ -285,7 +297,7 @@ export function ExnessAccountCard({
       setAutoFeedback({
         ok: true,
         text: payload.config.enabled
-          ? 'Auto-Trading is now ON. It will watch your chosen markets and only take tiny, protected trades.'
+          ? 'Auto-Trading is now ON. It will watch your chosen markets and place protected trades.'
           : 'Auto-Trading is now OFF.',
       });
     } catch {
@@ -374,10 +386,11 @@ export function ExnessAccountCard({
         ? 'text-amber-400'
         : 'text-slate-500';
 
+  const isOffensiveActive = activeConfig.riskPercent >= 0.5;
   const autoState = autoTraderStatus?.state ?? 'OFF';
   const autoBadgeText =
     autoState === 'SCANNING'
-      ? `Running · ${activeConfig.riskPercent.toFixed(2)}% risk`
+      ? `Running · ${activeConfig.riskPercent.toFixed(2)}% risk${isOffensiveActive ? ' (Offensive)' : ''}`
       : autoState === 'WAITING_BROKER'
         ? 'Waiting for MT5'
         : autoState === 'PAUSED_DAILY_LOSS'
@@ -488,9 +501,9 @@ export function ExnessAccountCard({
         ) : (
           <div className="space-y-3">
             <p className="text-xs text-slate-400 leading-relaxed">
-              {status?.error
+              {status?.error && !status.error.includes('MT5_BRIDGE_SECRET')
                 ? status.error
-                : 'Connect your Exness MT5 desktop app with the free MeridianBridge EA — $0/month, no MetaApi required.'}
+                : 'Connect your Exness MT5 app for free so this page can show your live balance and run Auto-Trade.'}
             </p>
             <div className="grid grid-cols-2 gap-2">
               <button
@@ -498,7 +511,7 @@ export function ExnessAccountCard({
                 onClick={() => setSetupOpen(true)}
                 className="h-9 px-2.5 text-xs font-medium bg-blue-600 hover:bg-blue-500 text-white rounded-md transition-colors whitespace-nowrap"
               >
-                Setup Guide
+                How to Connect
               </button>
               <button
                 type="button"
@@ -506,12 +519,12 @@ export function ExnessAccountCard({
                 disabled={loading}
                 className="h-9 px-2.5 text-xs font-medium bg-[#151D28] border border-[#253142] text-slate-200 hover:text-white disabled:opacity-50 rounded-md transition-colors whitespace-nowrap"
               >
-                {loading ? 'Checking…' : 'Test Connection'}
+                {loading ? 'Checking…' : 'Check Connection'}
               </button>
             </div>
             <p className="text-[11px] text-slate-500 flex items-start gap-1.5 leading-snug">
               <ShieldCheck className="w-3.5 h-3.5 text-emerald-500/80 shrink-0 mt-0.5" aria-hidden="true" />
-              <span>Your Exness password is never entered in this app.</span>
+              <span>Your Exness password is never entered here.</span>
             </p>
           </div>
         )}
@@ -521,7 +534,9 @@ export function ExnessAccountCard({
           <div className="min-w-0">
             <div className="flex items-center gap-1.5 text-xs font-medium text-slate-200">
               <Bot className="w-3.5 h-3.5 text-blue-400 shrink-0" aria-hidden="true" />
-              <span className="truncate">Auto-Trade (Tiny Risk)</span>
+              <span className="truncate">
+                {isOffensiveActive ? 'Auto-Trade (Offensive)' : 'Auto-Trade (Near-Zero Risk)'}
+              </span>
             </div>
             <div
               data-testid="autotrader-status"
@@ -564,10 +579,10 @@ export function ExnessAccountCard({
             <div className="flex items-start justify-between gap-4">
               <div>
                 <h2 id="autotrader-title" className="text-base font-semibold text-slate-50">
-                  Auto-Trade with Near-Zero Risk
+                  Auto-Trade Settings
                 </h2>
                 <p className="mt-1 text-xs text-slate-400">
-                  Automatically takes tiny, protected trades on your Exness MT5 account when our signals find a clear Buy or Sell setup.
+                  Automatically takes protected trades on your Exness MT5 account when our signals find a clear Buy or Sell setup.
                 </p>
               </div>
               <button
@@ -580,14 +595,18 @@ export function ExnessAccountCard({
               </button>
             </div>
 
-            {/* Step 1: Pick a Safety Level */}
+            {/* Step 1: Pick a Risk Level */}
             <div className="space-y-2">
               <div className="text-xs font-medium text-slate-200">
                 1. Pick how much risk to take per trade
               </div>
-              <div className="grid grid-cols-1 sm:grid-cols-3 gap-2">
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-2">
                 {SIMPLE_SAFETY_LEVELS.map((level) => {
                   const selected = Math.abs(draftConfig.riskPercent - level.riskPercent) < 0.005;
+                  const activeTone =
+                    level.accent === 'amber'
+                      ? 'bg-amber-500/15 border-amber-500 text-slate-50'
+                      : 'bg-blue-600/15 border-blue-500 text-slate-50';
                   return (
                     <button
                       key={level.id}
@@ -595,11 +614,13 @@ export function ExnessAccountCard({
                       onClick={() => applySafetyPreset(level)}
                       className={`p-3 text-left rounded-md border transition-colors ${
                         selected
-                          ? 'bg-blue-600/15 border-blue-500 text-slate-50'
+                          ? activeTone
                           : 'bg-[#0B0F14] border-[#243040] text-slate-300 hover:border-slate-500'
                       }`}
                     >
-                      <div className="text-xs font-semibold">{level.title}</div>
+                      <div className="flex items-center justify-between gap-2">
+                        <span className="text-xs font-semibold">{level.title}</span>
+                      </div>
                       <div className="text-[11px] text-slate-400 mt-0.5">{level.subtitle}</div>
                     </button>
                   );
@@ -612,7 +633,11 @@ export function ExnessAccountCard({
               <div className="font-medium text-slate-200">Your built-in safety limits:</div>
               <ul className="space-y-1 text-[11px] text-slate-400">
                 <li>
-                  • <strong className="text-slate-200">Tiny trade size:</strong> Max risk per trade is{' '}
+                  •{' '}
+                  <strong className="text-slate-200">
+                    {draftConfig.riskPercent >= 0.5 ? 'Offensive trade size:' : 'Tiny trade size:'}
+                  </strong>{' '}
+                  Max risk per trade is{' '}
                   <span className="font-mono text-slate-200">
                     ~${estimatedRiskDollars.toFixed(2)} {currencyLabel}
                   </span>{' '}
@@ -698,19 +723,19 @@ export function ExnessAccountCard({
                 <div className="mt-3 grid grid-cols-2 sm:grid-cols-3 gap-3 bg-[#0B0F14] border border-[#1E2733] rounded-md p-3.5">
                   <div>
                     <label htmlFor="at-risk-pct" className="block text-[11px] text-slate-400 mb-1">
-                      Custom risk % (max 0.50)
+                      Custom risk % (max 2.00)
                     </label>
                     <input
                       id="at-risk-pct"
                       type="number"
                       min="0.01"
-                      max="0.50"
+                      max="2.00"
                       step="0.01"
                       value={draftConfig.riskPercent}
                       onChange={(e) =>
                         setDraftConfig((p) => ({
                           ...p,
-                          riskPercent: Math.max(0.01, Math.min(0.5, Number(e.target.value) || 0.05)),
+                          riskPercent: Math.max(0.01, Math.min(2.0, Number(e.target.value) || 0.05)),
                         }))
                       }
                       className="w-full h-8 px-2.5 text-xs font-mono tabular-nums bg-[#111720] border border-[#243040] rounded-md text-slate-100"
@@ -744,13 +769,13 @@ export function ExnessAccountCard({
                       id="at-daily-loss"
                       type="number"
                       min="0.10"
-                      max="2.00"
-                      step="0.05"
+                      max="5.00"
+                      step="0.10"
                       value={draftConfig.maxDailyLossPercent}
                       onChange={(e) =>
                         setDraftConfig((p) => ({
                           ...p,
-                          maxDailyLossPercent: Math.max(0.1, Math.min(2, Number(e.target.value) || 0.5)),
+                          maxDailyLossPercent: Math.max(0.1, Math.min(5, Number(e.target.value) || 0.5)),
                         }))
                       }
                       className="w-full h-8 px-2.5 text-xs font-mono tabular-nums bg-[#111720] border border-[#243040] rounded-md text-slate-100"
@@ -839,7 +864,7 @@ export function ExnessAccountCard({
                   className="mt-0.5 rounded border-[#243040] bg-[#0B0F14]"
                 />
                 <span>
-                  I confirm letting this app place small, protected trades on my connected Exness MT5 account (you can turn it off anytime).
+                  I confirm letting this app place protected trades on my connected Exness MT5 account (you can turn it off anytime).
                 </span>
               </label>
             )}

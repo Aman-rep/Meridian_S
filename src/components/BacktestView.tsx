@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { STRATEGY_PRESETS, runBacktest } from '../lib/signals';
 import { formatCandleTime, formatPrice, formatSignedPercent } from '../lib/markets';
 import { MarketDataResponse, StrategyPreset } from '../lib/types';
@@ -17,6 +18,7 @@ export function BacktestView({ marketData, loading, onChangePreset }: BacktestVi
   const [stopAtrMult, setStopAtrMult] = useState<number>(1.5);
   const [targetR, setTargetR] = useState<number>(2.0);
   const [feeBps, setFeeBps] = useState<number>(5);
+  const [advancedOpen, setAdvancedOpen] = useState<boolean>(false);
 
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const chartBoxRef = useRef<HTMLDivElement | null>(null);
@@ -213,10 +215,10 @@ export function BacktestView({ marketData, loading, onChangePreset }: BacktestVi
       <div className="flex flex-col md:flex-row md:items-end justify-between gap-4">
         <div>
           <h1 className="text-2xl font-semibold tracking-tight text-slate-100">
-            Historical Strategy Backtest — {marketData.instrument.displaySymbol}
+            Past Performance Test — {marketData.instrument.name}
           </h1>
           <p className="mt-1 text-sm text-slate-400">
-            Zero-lookahead simulation across {marketData.candles.length} live {marketData.timeframe.toUpperCase()} bars with ATR stops and trading fees.
+            See how these signals performed across the last {marketData.candles.length} bars, including trading fees.
           </p>
         </div>
 
@@ -238,12 +240,12 @@ export function BacktestView({ marketData, loading, onChangePreset }: BacktestVi
         </div>
       </div>
 
-      {/* Parameter Control Strip */}
-      <section className="bg-[#111720] border border-[#1E2733] rounded-lg p-5">
-        <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-6 gap-4">
+      {/* Simple Control Bar */}
+      <section className="bg-[#111720] border border-[#1E2733] rounded-lg p-5 space-y-4">
+        <div className="grid grid-cols-1 sm:grid-cols-2 gap-4 items-end">
           <div>
-            <label htmlFor="bt-capital" className="block text-[11px] text-slate-400 mb-1">
-              Starting capital ($)
+            <label htmlFor="bt-capital" className="block text-xs text-slate-300 mb-1">
+              Starting money ($)
             </label>
             <input
               id="bt-capital"
@@ -256,7 +258,7 @@ export function BacktestView({ marketData, loading, onChangePreset }: BacktestVi
             />
           </div>
           <div>
-            <label htmlFor="bt-risk" className="block text-[11px] text-slate-400 mb-1">
+            <label htmlFor="bt-risk" className="block text-xs text-slate-300 mb-1">
               Risk per trade (%)
             </label>
             <input
@@ -270,73 +272,92 @@ export function BacktestView({ marketData, loading, onChangePreset }: BacktestVi
               className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100"
             />
           </div>
-          <div>
-            <label htmlFor="bt-thresh" className="block text-[11px] text-slate-400 mb-1">
-              Entry score threshold
-            </label>
-            <input
-              id="bt-thresh"
-              type="number"
-              min="10"
-              max="65"
-              step="2"
-              value={entryThreshold}
-              onChange={(e) => setEntryThreshold(Number(e.target.value) || 22)}
-              className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100"
-            />
-          </div>
-          <div>
-            <label htmlFor="bt-atr" className="block text-[11px] text-slate-400 mb-1">
-              Stop ATR multiplier
-            </label>
-            <input
-              id="bt-atr"
-              type="number"
-              min="0.8"
-              max="4"
-              step="0.1"
-              value={stopAtrMult}
-              onChange={(e) => setStopAtrMult(Number(e.target.value) || 1.5)}
-              className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100"
-            />
-          </div>
-          <div>
-            <label htmlFor="bt-target" className="block text-[11px] text-slate-400 mb-1">
-              Target R-multiple
-            </label>
-            <input
-              id="bt-target"
-              type="number"
-              min="0.8"
-              max="6"
-              step="0.25"
-              value={targetR}
-              onChange={(e) => setTargetR(Number(e.target.value) || 2.0)}
-              className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100"
-            />
-          </div>
-          <div>
-            <label htmlFor="bt-fee" className="block text-[11px] text-slate-400 mb-1">
-              Fee per side (bps)
-            </label>
-            <input
-              id="bt-fee"
-              type="number"
-              min="0"
-              max="50"
-              step="1"
-              value={feeBps}
-              onChange={(e) => setFeeBps(Number(e.target.value) || 0)}
-              className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100"
-            />
-          </div>
         </div>
+
+        <button
+          type="button"
+          onClick={() => setAdvancedOpen((v) => !v)}
+          aria-expanded={advancedOpen}
+          className="inline-flex items-center gap-1.5 text-xs text-slate-400 hover:text-slate-200 transition-colors"
+        >
+          {advancedOpen ? (
+            <ChevronUp className="w-3.5 h-3.5" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="w-3.5 h-3.5" aria-hidden="true" />
+          )}
+          <span>{advancedOpen ? 'Hide custom rules' : 'Customize rules & fees'}</span>
+        </button>
+
+        {advancedOpen && (
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-4 pt-3 border-t border-[#1A2330]">
+            <div>
+              <label htmlFor="bt-thresh" className="block text-[11px] text-slate-400 mb-1">
+                Signal sensitivity
+              </label>
+              <input
+                id="bt-thresh"
+                type="number"
+                min="10"
+                max="65"
+                step="2"
+                value={entryThreshold}
+                onChange={(e) => setEntryThreshold(Number(e.target.value) || 22)}
+                className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100"
+              />
+            </div>
+            <div>
+              <label htmlFor="bt-atr" className="block text-[11px] text-slate-400 mb-1">
+                Stop distance (ATR x)
+              </label>
+              <input
+                id="bt-atr"
+                type="number"
+                min="0.8"
+                max="4"
+                step="0.1"
+                value={stopAtrMult}
+                onChange={(e) => setStopAtrMult(Number(e.target.value) || 1.5)}
+                className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100"
+              />
+            </div>
+            <div>
+              <label htmlFor="bt-target" className="block text-[11px] text-slate-400 mb-1">
+                Profit goal (R x)
+              </label>
+              <input
+                id="bt-target"
+                type="number"
+                min="0.8"
+                max="6"
+                step="0.25"
+                value={targetR}
+                onChange={(e) => setTargetR(Number(e.target.value) || 2.0)}
+                className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100"
+              />
+            </div>
+            <div>
+              <label htmlFor="bt-fee" className="block text-[11px] text-slate-400 mb-1">
+                Trading fee (bps)
+              </label>
+              <input
+                id="bt-fee"
+                type="number"
+                min="0"
+                max="50"
+                step="1"
+                value={feeBps}
+                onChange={(e) => setFeeBps(Number(e.target.value) || 0)}
+                className="w-full h-9 px-3 text-xs font-mono tabular-nums bg-[#0B0F14] border border-[#243040] rounded-md text-slate-100"
+              />
+            </div>
+          </div>
+        )}
       </section>
 
-      {/* KPI Metrics Row */}
-      <div className="grid grid-cols-2 md:grid-cols-3 lg:grid-cols-6 gap-4">
+      {/* Plain Summary Cards */}
+      <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
         <div className="bg-[#111720] border border-[#1E2733] rounded-lg px-4 py-3.5">
-          <div className="text-[11px] text-slate-400">Net return</div>
+          <div className="text-[11px] text-slate-400">Total Return</div>
           <div
             data-testid="bt-net-return"
             className={`mt-1 text-xl font-semibold font-mono tabular-nums ${
@@ -346,56 +367,40 @@ export function BacktestView({ marketData, loading, onChangePreset }: BacktestVi
             {formatSignedPercent(result.netReturnPct)}
           </div>
           <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500">
-            B&H {formatSignedPercent(result.buyHoldReturnPct)}
+            Ending ${result.finalEquity.toLocaleString('en-US', { maximumFractionDigits: 0 })}
           </div>
         </div>
         <div className="bg-[#111720] border border-[#1E2733] rounded-lg px-4 py-3.5">
-          <div className="text-[11px] text-slate-400">Win rate</div>
+          <div className="text-[11px] text-slate-400">Win Rate</div>
           <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-slate-100">
             {result.winRatePct.toFixed(1)}%
           </div>
           <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500">
-            {result.winCount}W / {result.lossCount}L
+            {result.winCount} wins · {result.lossCount} losses
           </div>
         </div>
         <div className="bg-[#111720] border border-[#1E2733] rounded-lg px-4 py-3.5">
-          <div className="text-[11px] text-slate-400">Profit factor</div>
-          <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-slate-100">
-            {result.profitFactor === null ? '∞' : result.profitFactor.toFixed(2)}
-          </div>
-          <div className="mt-0.5 text-[11px] text-slate-500">Gross win / loss</div>
-        </div>
-        <div className="bg-[#111720] border border-[#1E2733] rounded-lg px-4 py-3.5">
-          <div className="text-[11px] text-slate-400">Max drawdown</div>
+          <div className="text-[11px] text-slate-400">Biggest Drop</div>
           <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-rose-400">
             -{result.maxDrawdownPct.toFixed(2)}%
           </div>
-          <div className="mt-0.5 text-[11px] text-slate-500">Peak to trough</div>
+          <div className="mt-0.5 text-[11px] text-slate-500">Worst pullback</div>
         </div>
         <div className="bg-[#111720] border border-[#1E2733] rounded-lg px-4 py-3.5">
-          <div className="text-[11px] text-slate-400">Long trades</div>
-          <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-emerald-400">
-            {result.longTrades}
+          <div className="text-[11px] text-slate-400">Total Trades</div>
+          <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-slate-100">
+            {result.totalTrades}
           </div>
-          <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500">
-            {result.longWinRatePct.toFixed(0)}% win
-          </div>
-        </div>
-        <div className="bg-[#111720] border border-[#1E2733] rounded-lg px-4 py-3.5">
-          <div className="text-[11px] text-slate-400">Short trades</div>
-          <div className="mt-1 text-xl font-semibold font-mono tabular-nums text-rose-400">
-            {result.shortTrades}
-          </div>
-          <div className="mt-0.5 text-[11px] font-mono tabular-nums text-slate-500">
-            {result.shortWinRatePct.toFixed(0)}% win
+          <div className="mt-0.5 text-[11px] text-slate-500">
+            {result.longTrades} buys · {result.shortTrades} sells
           </div>
         </div>
       </div>
 
-      {/* Equity Curve */}
+      {/* Account Growth Chart */}
       <section className="bg-[#111720] border border-[#1E2733] rounded-lg overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[#1E2733] flex flex-wrap items-center justify-between gap-2">
-          <h2 className="text-sm font-semibold text-slate-100">Equity Curve vs. Buy & Hold</h2>
+          <h2 className="text-sm font-semibold text-slate-100">Account Growth Over Time</h2>
           <div className="flex items-center gap-4 text-xs text-slate-400">
             <span className="inline-flex items-center gap-1.5">
               <span
@@ -403,34 +408,30 @@ export function BacktestView({ marketData, loading, onChangePreset }: BacktestVi
                   result.netReturnPct >= 0 ? 'bg-emerald-400' : 'bg-rose-400'
                 }`}
               />
-              Strategy (${result.finalEquity.toLocaleString('en-US', { maximumFractionDigits: 0 })})
+              With Signals (${result.finalEquity.toLocaleString('en-US', { maximumFractionDigits: 0 })})
             </span>
             <span className="inline-flex items-center gap-1.5">
               <span className="w-3 h-0.5 bg-slate-500" />
-              Buy & Hold
+              Just Holding
             </span>
           </div>
         </div>
         <div ref={chartBoxRef} className="w-full p-2 bg-[#0B0F14]">
           <canvas
             ref={canvasRef}
-            aria-label={`Equity curve chart for ${marketData.instrument.displaySymbol} backtest`}
+            aria-label={`Account growth chart for ${marketData.instrument.displaySymbol}`}
             style={{ width: `${chartWidth - 16}px`, height: '270px' }}
             className="block"
           />
         </div>
       </section>
 
-      {/* Trade Ledger */}
+      {/* Past Trades List */}
       <section className="bg-[#111720] border border-[#1E2733] rounded-lg overflow-hidden">
         <div className="px-5 py-3.5 border-b border-[#1E2733] flex items-center justify-between gap-2">
           <h2 className="text-sm font-semibold text-slate-100">
-            Executed Trades ({result.totalTrades})
+            Past Trades ({result.totalTrades})
           </h2>
-          <span className="text-xs font-mono tabular-nums text-slate-400">
-            Avg R: {result.avgRMultiple >= 0 ? '+' : ''}
-            {result.avgRMultiple.toFixed(2)}R · Avg hold {result.avgBarsHeld.toFixed(1)} bars
-          </span>
         </div>
 
         <div className="overflow-x-auto">
@@ -438,20 +439,19 @@ export function BacktestView({ marketData, loading, onChangePreset }: BacktestVi
             <thead>
               <tr className="border-b border-[#1A2330] text-[11px] font-medium text-slate-500">
                 <th className="py-2.5 px-4">#</th>
-                <th className="py-2.5 px-3">Side</th>
-                <th className="py-2.5 px-3">Entry Time (UTC)</th>
+                <th className="py-2.5 px-3">Type</th>
+                <th className="py-2.5 px-3">Date (UTC)</th>
                 <th className="py-2.5 px-3 text-right">Entry</th>
                 <th className="py-2.5 px-3 text-right">Exit</th>
-                <th className="py-2.5 px-3">Exit Reason</th>
-                <th className="py-2.5 px-3 text-right">R-Mult</th>
-                <th className="py-2.5 px-4 text-right">Net P&L</th>
+                <th className="py-2.5 px-3">Result</th>
+                <th className="py-2.5 px-4 text-right">Profit / Loss</th>
               </tr>
             </thead>
             <tbody className="divide-y divide-[#18202C] text-xs font-mono tabular-nums">
               {result.trades.length === 0 ? (
                 <tr>
-                  <td colSpan={8} className="py-10 px-4 text-center font-sans text-slate-400">
-                    No trades triggered at threshold {entryThreshold}. Lower the threshold to inspect more setups.
+                  <td colSpan={7} className="py-10 px-4 text-center font-sans text-slate-400">
+                    No trades happened with these settings. Open &ldquo;Customize rules &amp; fees&rdquo; to adjust sensitivity.
                   </td>
                 </tr>
               ) : (
@@ -463,7 +463,7 @@ export function BacktestView({ marketData, loading, onChangePreset }: BacktestVi
                         t.side === 'LONG' ? 'text-emerald-400' : 'text-rose-400'
                       }`}
                     >
-                      {t.side === 'LONG' ? 'Long' : 'Short'}
+                      {t.side === 'LONG' ? 'Buy' : 'Sell'}
                     </td>
                     <td className="py-2.5 px-3 text-slate-300 whitespace-nowrap">
                       {formatCandleTime(t.entryTime, marketData.timeframe)}
@@ -476,14 +476,6 @@ export function BacktestView({ marketData, loading, onChangePreset }: BacktestVi
                     </td>
                     <td className="py-2.5 px-3 font-sans text-slate-400 whitespace-nowrap">
                       {t.exitReason}
-                    </td>
-                    <td
-                      className={`py-2.5 px-3 text-right ${
-                        t.rMultiple >= 0 ? 'text-emerald-400' : 'text-rose-400'
-                      }`}
-                    >
-                      {t.rMultiple >= 0 ? '+' : ''}
-                      {t.rMultiple.toFixed(2)}R
                     </td>
                     <td
                       className={`py-2.5 px-4 text-right font-medium whitespace-nowrap ${

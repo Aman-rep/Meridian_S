@@ -77,6 +77,13 @@ export function CatalystsView({
     { id: 'HIGH', label: 'High Impact' },
   ];
 
+  const regimeLabel =
+    data?.macroRegime === 'Risk-On'
+      ? 'Optimistic'
+      : data?.macroRegime === 'Risk-Off'
+        ? 'Cautious'
+        : 'Steady';
+
   const regimeClass =
     data?.macroRegime === 'Risk-On'
       ? 'text-emerald-400'
@@ -89,11 +96,11 @@ export function CatalystsView({
       <div className="flex flex-col sm:flex-row sm:items-end justify-between gap-4">
         <div>
           <h1 className="text-xl font-semibold tracking-tight text-slate-50">
-            News & Macro Catalysts
+            Market News &amp; Mood
           </h1>
           <p className="text-sm text-slate-400 mt-1">
-            Live headlines, central-bank macro drivers, and sentiment gauges influencing{' '}
-            <span className="text-slate-200 font-medium">{displaySymbol}</span> and broader markets.
+            Latest headlines and big-picture trends moving{' '}
+            <span className="text-slate-200 font-medium">{displaySymbol}</span> and global markets.
           </p>
         </div>
 
@@ -127,30 +134,25 @@ export function CatalystsView({
           {/* KPI Summary Strip */}
           <div className="grid grid-cols-2 lg:grid-cols-4 gap-4">
             <div className="bg-[#111720] border border-[#1E2733] rounded-lg p-4">
-              <div className="text-xs text-slate-400">News Sentiment</div>
-              <div className={`mt-1 text-lg sm:text-xl font-semibold font-mono tabular-nums whitespace-nowrap ${sentimentColor(data.newsSentimentLabel)}`}>
-                {sentimentLabel(data.newsSentimentLabel)}{' '}
-                <span className="text-sm sm:text-base">
-                  ({data.newsSentimentScore >= 0 ? '+' : ''}
-                  {data.newsSentimentScore})
-                </span>
+              <div className="text-xs text-slate-400">News Mood</div>
+              <div className={`mt-1 text-lg sm:text-xl font-semibold whitespace-nowrap ${sentimentColor(data.newsSentimentLabel)}`}>
+                {sentimentLabel(data.newsSentimentLabel)}
               </div>
               <div className="mt-1 text-xs text-slate-500">
-                {data.bullishCount} bull · {data.bearishCount} bear · {data.neutralCount} neutral
+                {data.bullishCount} positive · {data.bearishCount} negative
               </div>
             </div>
 
             <div className="bg-[#111720] border border-[#1E2733] rounded-lg p-4">
-              <div className="text-xs text-slate-400">Macro Regime</div>
-              <div className={`mt-1 text-lg sm:text-xl font-semibold ${regimeClass}`}>{data.macroRegime}</div>
-              <div className="mt-1 text-xs text-slate-500 font-mono tabular-nums">
-                Score {data.macroScore >= 0 ? '+' : ''}
-                {data.macroScore} / ±100
+              <div className="text-xs text-slate-400">Overall Market</div>
+              <div className={`mt-1 text-lg sm:text-xl font-semibold ${regimeClass}`}>{regimeLabel}</div>
+              <div className="mt-1 text-xs text-slate-500">
+                Based on rates, gold &amp; dollar
               </div>
             </div>
 
             <div className="bg-[#111720] border border-[#1E2733] rounded-lg p-4">
-              <div className="text-xs text-slate-400">Fear & Greed Index</div>
+              <div className="text-xs text-slate-400">Fear &amp; Greed</div>
               <div className="mt-1 text-lg sm:text-xl font-semibold font-mono tabular-nums text-slate-100">
                 {data.fearGreed ? `${data.fearGreed.value} / 100` : '—'}
               </div>
@@ -160,12 +162,12 @@ export function CatalystsView({
             </div>
 
             <div className="bg-[#111720] border border-[#1E2733] rounded-lg p-4">
-              <div className="text-xs text-slate-400">Tracked Headlines</div>
+              <div className="text-xs text-slate-400">Live Headlines</div>
               <div className="mt-1 text-lg sm:text-xl font-semibold font-mono tabular-nums text-slate-100">
                 {allNews.length}
               </div>
               <div className="mt-1 text-xs text-amber-400">
-                {data.highImpactCount} flagged high-impact
+                {data.highImpactCount} big market stories
               </div>
             </div>
           </div>
@@ -176,7 +178,7 @@ export function CatalystsView({
               <div className="px-5 py-3.5 border-b border-[#1E2733] flex flex-wrap items-center justify-between gap-2">
                 <div>
                   <h2 className="text-sm font-semibold text-slate-100">
-                    Cross-Asset Macro Drivers
+                    Big Market Forces
                   </h2>
                   <p className="text-xs text-slate-500 mt-0.5">{data.macroSummary}</p>
                 </div>
@@ -185,11 +187,11 @@ export function CatalystsView({
                 <table className="w-full text-left border-collapse">
                   <thead>
                     <tr className="border-b border-[#1A2330] text-[11px] font-medium text-slate-500">
-                      <th className="py-2.5 px-5">Benchmark</th>
+                      <th className="py-2.5 px-5">Market Force</th>
                       <th className="py-2.5 px-3 text-right">Current</th>
-                      <th className="py-2.5 px-3 text-right">5D Change</th>
+                      <th className="py-2.5 px-3 text-right">5-Day Move</th>
                       <th className="py-2.5 px-3">Effect</th>
-                      <th className="py-2.5 px-5">Market Impact</th>
+                      <th className="py-2.5 px-5">What it means</th>
                     </tr>
                   </thead>
                   <tbody className="divide-y divide-[#18202C] text-xs">
@@ -197,7 +199,6 @@ export function CatalystsView({
                       <tr key={d.id} className="hover:bg-[#141B26] transition-colors">
                         <td className="py-3 px-5 whitespace-nowrap">
                           <div className="font-medium text-slate-100">{d.name}</div>
-                          <div className="text-[11px] font-mono text-slate-500">{d.symbol}</div>
                         </td>
                         <td className="py-3 px-3 text-right font-mono tabular-nums text-slate-100 font-medium whitespace-nowrap">
                           {driverValueText(d)}
@@ -217,9 +218,9 @@ export function CatalystsView({
                             }`}
                           >
                             {d.signal === 'TAILWIND'
-                              ? 'Tailwind'
+                              ? 'Helps prices'
                               : d.signal === 'HEADWIND'
-                                ? 'Headwind'
+                                ? 'Hurts prices'
                                 : 'Neutral'}
                           </span>
                         </td>

@@ -25,7 +25,7 @@ interface SignalTextProps {
 
 /** Accessible, hue-independent signal indicator (text + directional arrow). */
 export function SignalText({ action, showIcon = true, className = '' }: SignalTextProps) {
-  const label = action === 'LONG' ? 'Long' : action === 'SHORT' ? 'Short' : 'Neutral';
+  const label = action === 'LONG' ? 'Buy' : action === 'SHORT' ? 'Sell' : 'Wait';
   const color = getSignalColorClass(action);
 
   return (

@@ -10,7 +10,6 @@ import { FactorBreakdown, TradePlanPanel } from './components/TradePlanPanel';
 import { WatchlistSidebar } from './components/WatchlistSidebar';
 import {
   TIMEFRAMES,
-  formatCompactNumber,
   formatPrice,
   formatSignedPercent,
   getSourceDisplayName,
@@ -60,7 +59,7 @@ export default function App() {
   });
 
   const [autoRefresh, setAutoRefresh] = useState<boolean>(true);
-  const [useOptimalPlan, setUseOptimalPlan] = useState<boolean>(false);
+  const [useOptimalPlan, setUseOptimalPlan] = useState<boolean>(true);
   const [mobileWatchlistOpen, setMobileWatchlistOpen] = useState<boolean>(false);
 
   const [marketData, setMarketData] = useState<MarketDataResponse | null>(null);
@@ -380,11 +379,11 @@ export default function App() {
   const isRefreshing = marketLoading || scannerLoading;
 
   const navItems: { id: ActiveView; label: string }[] = [
-    { id: 'chart', label: 'Chart' },
-    { id: 'scanner', label: 'Scanner' },
+    { id: 'chart', label: 'Trade' },
+    { id: 'scanner', label: 'Markets' },
     { id: 'backtest', label: 'Backtest' },
     { id: 'news', label: 'News' },
-    { id: 'methodology', label: 'Methodology' },
+    { id: 'methodology', label: 'Guide' },
   ];
 
   const decimals = marketData?.instrument.decimals ?? 2;
@@ -479,18 +478,18 @@ export default function App() {
             <div className="flex flex-col xl:flex-row xl:items-end justify-between gap-4 pb-4 border-b border-[#1E2733]">
               <div className="min-w-0">
                 <div className="flex items-center justify-between gap-3">
-                  <div className="flex flex-wrap items-baseline gap-x-3 gap-y-1 min-w-0">
+                  <div className="flex flex-wrap items-baseline gap-x-2.5 gap-y-1 min-w-0">
                     <h1 className="text-2xl font-semibold tracking-tight text-slate-50">
-                      {marketData?.instrument.displaySymbol ?? selectedSymbol}
+                      {marketData?.instrument.name ?? selectedSymbol}
                     </h1>
-                    <span className="text-sm text-slate-400">
-                      {marketData?.instrument.name ?? 'Loading market…'}
+                    <span className="text-sm font-mono text-slate-400">
+                      {marketData?.instrument.displaySymbol ?? ''}
                     </span>
                   </div>
                   <button
                     type="button"
                     onClick={() => setMobileWatchlistOpen(true)}
-                    aria-label="Open watchlist"
+                    aria-label="Open markets list"
                     className="lg:hidden inline-flex items-center gap-1.5 px-3 py-1.5 text-xs font-medium text-slate-200 bg-[#151D28] border border-[#253142] rounded-md whitespace-nowrap shrink-0"
                   >
                     <PanelLeft className="w-3.5 h-3.5" aria-hidden="true" />
@@ -519,25 +518,9 @@ export default function App() {
                       ({formatSignedPercent(marketData.changePercent)})
                     </span>
                     <span className="font-sans text-xs text-slate-500">
-                      H {formatPrice(marketData.high24h, decimals)} · L{' '}
-                      {formatPrice(marketData.low24h, decimals)}
-                      {(marketData.volume24h ?? marketData.volumeLatest) > 0 && (
-                        <>
-                          {' '}· Vol{' '}
-                          {formatCompactNumber(marketData.volume24h ?? marketData.volumeLatest)}
-                        </>
-                      )}{' '}
-                      · {getSourceDisplayName(marketData.source)}
-                      {marketData.marketState === 'CLOSED' && (
-                        <>
-                          {' '}· Market closed (last trade{' '}
-                          {new Date(marketData.lastTradeTime).toLocaleDateString('en-US', {
-                            month: 'short',
-                            day: 'numeric',
-                          })}
-                          )
-                        </>
-                      )}
+                      High {formatPrice(marketData.high24h, decimals)} · Low{' '}
+                      {formatPrice(marketData.low24h, decimals)} · {getSourceDisplayName(marketData.source)}
+                      {marketData.marketState === 'CLOSED' && ' · Market closed'}
                     </span>
                   </div>
                 ) : marketError ? (
@@ -547,7 +530,7 @@ export default function App() {
                 )}
               </div>
 
-              {/* Workspace Toolbar: Timeframe, Strategy Preset, Auto-Refresh */}
+              {/* Workspace Toolbar */}
               <div className="flex flex-wrap xl:flex-nowrap items-center gap-2 shrink-0">
                 <div
                   className="flex items-center p-0.5 bg-[#111720] rounded-md border border-[#1E2733] shrink-0"
@@ -573,7 +556,7 @@ export default function App() {
 
                 <div className="shrink-0">
                   <label htmlFor="strategy-preset-select" className="sr-only">
-                    Strategy preset
+                    Strategy style
                   </label>
                   <select
                     id="strategy-preset-select"
@@ -583,7 +566,7 @@ export default function App() {
                   >
                     {(['balanced', 'trend', 'mean_reversion'] as StrategyPreset[]).map((key) => (
                       <option key={key} value={key} className="bg-[#111720] text-slate-100">
-                        {STRATEGY_PRESETS[key].label} model
+                        {STRATEGY_PRESETS[key].label}
                       </option>
                     ))}
                   </select>
@@ -605,7 +588,7 @@ export default function App() {
                       aria-hidden="true"
                     />
                   )}
-                  <span>{autoRefresh ? 'Auto-refresh on' : 'Auto-refresh'}</span>
+                  <span>{autoRefresh ? 'Live' : 'Paused'}</span>
                 </button>
               </div>
             </div>

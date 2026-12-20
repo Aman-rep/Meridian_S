@@ -3853,7 +3853,7 @@ function validateAutoTraderConfig(input, current = DEFAULT_AUTO_TRADER_CONFIG) {
   const timeframe = typeof raw.timeframe === "string" && AUTO_TRADER_TIMEFRAMES.includes(raw.timeframe) ? raw.timeframe : current.timeframe;
   const preset = typeof raw.preset === "string" && AUTO_TRADER_PRESETS.includes(raw.preset) ? raw.preset : current.preset;
   const useOptimalSlTp = typeof raw.useOptimalSlTp === "boolean" ? raw.useOptimalSlTp : current.useOptimalSlTp;
-  const riskPercent = clampNumber(raw.riskPercent, 0.01, 0.5, current.riskPercent, 2);
+  const riskPercent = clampNumber(raw.riskPercent, 0.01, 2, current.riskPercent, 2);
   const maxLots = clampNumber(raw.maxLots, 0.01, 1, current.maxLots, 2);
   const minScore = Math.round(clampNumber(raw.minScore, 25, 80, current.minScore, 0));
   const maxOpenPositions = Math.round(
@@ -3862,7 +3862,7 @@ function validateAutoTraderConfig(input, current = DEFAULT_AUTO_TRADER_CONFIG) {
   const maxDailyLossPercent = clampNumber(
     raw.maxDailyLossPercent,
     0.1,
-    2,
+    5,
     current.maxDailyLossPercent,
     2
   );
@@ -3901,7 +3901,7 @@ function estimateContractUnitsPerLot(exnessSymbol, price) {
 }
 function computeNearZeroLotSize(params) {
   const safeEquity = Math.max(0, params.equity);
-  const safeRiskPct = clampNumber(params.riskPercent, 0.01, 0.5, 0.05, 2);
+  const safeRiskPct = clampNumber(params.riskPercent, 0.01, 2, 0.05, 2);
   const safeMaxLots = clampNumber(params.maxLots, 0.01, 1, 0.05, 2);
   const riskDollars = safeEquity * (safeRiskPct / 100);
   const stopDistance = Math.abs(params.entryPrice - params.stopLoss);

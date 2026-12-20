@@ -74,20 +74,32 @@ function makeMockAnalysis(overrides: Partial<MarketAnalysis> = {}): MarketAnalys
   };
 }
 
-test('validateAutoTraderConfig clamps risk near zero (0.01%–0.50%) and requires confirmation to arm', () => {
+test('validateAutoTraderConfig clamps risk (0.01%–2.00%) and requires confirmation to arm', () => {
   const blocked = validateAutoTraderConfig({ enabled: true, riskPercent: 0.05 });
   assert.equal(blocked.ok, false);
+
+  const offensive = validateAutoTraderConfig({
+    enabled: true,
+    confirmed: true,
+    riskPercent: 1.0,
+    maxDailyLossPercent: 3.0,
+    maxLots: 0.5,
+  });
+  assert.equal(offensive.ok, true);
+  assert.equal(offensive.config?.riskPercent, 1.0);
+  assert.equal(offensive.config?.maxDailyLossPercent, 3.0);
+  assert.equal(offensive.config?.maxLots, 0.5);
 
   const armed = validateAutoTraderConfig({
     enabled: true,
     confirmed: true,
-    riskPercent: 10, // should clamp strictly to 0.50%
+    riskPercent: 10, // should clamp strictly to 2.00%
     maxLots: 50, // should clamp strictly to 1.00
     minScore: 10, // clamps to 25
   });
   assert.equal(armed.ok, true);
   assert.equal(armed.config?.enabled, true);
-  assert.equal(armed.config?.riskPercent, 0.5);
+  assert.equal(armed.config?.riskPercent, 2);
   assert.equal(armed.config?.maxLots, 1);
   assert.equal(armed.config?.minScore, 25);
 
@@ -99,7 +111,7 @@ test('validateAutoTraderConfig clamps risk near zero (0.01%–0.50%) and require
   assert.equal(lowRisk.config?.riskPercent, 0.01);
 });
 
-test('computeNearZeroLotSize keeps risk near zero and respects micro-lot floor & maxLots', () => {
+test('computeNearZeroLotSize supports near-zero and offensive risk and respects micro-lot floor & maxLots', () => {
   const btcSizing = computeNearZeroLotSize({
     equity: 10000,
     riskPercent: 0.05, // $5 risk
@@ -111,6 +123,18 @@ test('computeNearZeroLotSize keeps risk near zero and respects micro-lot floor &
   assert.equal(btcSizing.volume, 0.01);
   assert.equal(btcSizing.riskDollars, 5);
   assert.equal(btcSizing.estimatedRiskPct, 0.05);
+
+  const offensiveBtc = computeNearZeroLotSize({
+    equity: 10000,
+    riskPercent: 1.0, // $100 risk
+    entryPrice: 50000,
+    stopLoss: 49500, // $500 stop -> 0.20 lots
+    maxLots: 0.5,
+    exnessSymbol: 'BTCUSD',
+  });
+  assert.equal(offensiveBtc.volume, 0.2);
+  assert.equal(offensiveBtc.riskDollars, 100);
+  assert.equal(offensiveBtc.estimatedRiskPct, 1);
 
   const fxSizing = computeNearZeroLotSize({
     equity: 100000,

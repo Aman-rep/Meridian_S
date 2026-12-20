@@ -115,7 +115,7 @@ export function MarketChart({
     ctx.fillRect(0, 0, width, height);
 
     const padLeft = 12;
-    const padRight = width < 520 ? 78 : 92;
+    const padRight = width < 520 ? 88 : 92;
     const padTop = 18;
     const padBottom = 26;
     const subGap = 14;
@@ -528,7 +528,7 @@ export function MarketChart({
       ctx.stroke();
 
       ctx.fillStyle = '#94A3B8';
-      ctx.fillText('RSI (14)', padLeft + 4, subTop + 8);
+      ctx.fillText('Strength (RSI)', padLeft + 4, subTop + 8);
     } else if (subPanel === 'macd') {
       let maxAbs = 1e-6;
       for (let i = startIdx; i < endIdx; i++) {
@@ -587,7 +587,7 @@ export function MarketChart({
       ctx.fillText(maxAbs.toPrecision(2), width - padRight + 8, subTop + 10);
       ctx.fillText('0', width - padRight + 8, zeroY);
       ctx.fillStyle = '#94A3B8';
-      ctx.fillText('MACD (12, 26, 9)', padLeft + 4, subTop + 8);
+      ctx.fillText('Momentum (MACD)', padLeft + 4, subTop + 8);
     } else {
       let maxVol = 1;
       for (let i = startIdx; i < endIdx; i++) {
@@ -639,9 +639,6 @@ export function MarketChart({
 
   const activeIdx = hoverIdx !== null && hoverIdx < candles.length ? hoverIdx : candles.length - 1;
   const activeCandle = candles[activeIdx];
-  const activeEma21 = analysis.series.ema21[activeIdx];
-  const activeEma50 = analysis.series.ema50[activeIdx];
-  const activeEma200 = analysis.series.ema200[activeIdx];
   const activeRsi = analysis.series.rsi14[activeIdx];
   const activeMarker = markerByIndex.get(activeIdx);
 
@@ -649,7 +646,7 @@ export function MarketChart({
     const rect = e.currentTarget.getBoundingClientRect();
     const x = e.clientX - rect.left;
     const padLeft = 12;
-    const padRight = chartSize.width < 520 ? 78 : 92;
+    const padRight = chartSize.width < 520 ? 88 : 92;
     const plotWidth = Math.max(100, chartSize.width - padLeft - padRight);
     const sliceLen = endIdx - startIdx;
     if (sliceLen <= 0) return;
@@ -700,9 +697,9 @@ export function MarketChart({
         <div className="flex flex-wrap items-center gap-1.5">
           {(
             [
-              { key: 'ema', label: 'EMAs' },
-              { key: 'bollinger', label: 'Bollinger' },
-              { key: 'levels', label: 'SL / TP' },
+              { key: 'ema', label: 'Trend Lines' },
+              { key: 'bollinger', label: 'Price Bands' },
+              { key: 'levels', label: 'Stop & Target' },
               { key: 'markers', label: 'Signals' },
             ] as { key: keyof OverlayState; label: string }[]
           ).map((item) => (
@@ -726,9 +723,9 @@ export function MarketChart({
           <div className="flex items-center p-0.5 bg-[#0B0F14] rounded border border-[#1E2733]">
             {(
               [
-                { key: 'rsi', label: 'RSI' },
-                { key: 'macd', label: 'MACD' },
-                { key: 'volume', label: 'Vol' },
+                { key: 'rsi', label: 'Strength' },
+                { key: 'macd', label: 'Momentum' },
+                { key: 'volume', label: 'Volume' },
               ] as { key: SubPanelMode; label: string }[]
             ).map((mode) => (
               <button
@@ -780,22 +777,22 @@ export function MarketChart({
         </div>
       </div>
 
-      {/* Live OHLC Crosshair Legend Bar */}
+      {/* Clean Single-Row Price Strip */}
       <div className="flex flex-wrap items-center gap-x-4 gap-y-1 px-4 py-2 text-[11px] font-mono tabular-nums bg-[#0B0F14] border-b border-[#18202C] text-slate-400">
         {activeCandle && (
           <>
             <span className="text-slate-300">{formatCandleTime(activeCandle.time, timeframe)} UTC</span>
             <span>
-              O <span className="text-slate-200">{formatPrice(activeCandle.open, decimals)}</span>
+              Open <span className="text-slate-200">{formatPrice(activeCandle.open, decimals)}</span>
             </span>
             <span>
-              H <span className="text-slate-200">{formatPrice(activeCandle.high, decimals)}</span>
+              High <span className="text-slate-200">{formatPrice(activeCandle.high, decimals)}</span>
             </span>
             <span>
-              L <span className="text-slate-200">{formatPrice(activeCandle.low, decimals)}</span>
+              Low <span className="text-slate-200">{formatPrice(activeCandle.low, decimals)}</span>
             </span>
             <span>
-              C{' '}
+              Close{' '}
               <span
                 className={
                   activeCandle.close >= activeCandle.open ? 'text-emerald-400' : 'text-rose-400'
@@ -804,28 +801,17 @@ export function MarketChart({
                 {formatPrice(activeCandle.close, decimals)}
               </span>
             </span>
-            <span>
-              V <span className="text-slate-200">{formatCompactNumber(activeCandle.volume)}</span>
-            </span>
-          </>
-        )}
-        {overlays.ema && (
-          <>
-            <span className="text-sky-400">
-              EMA21 {activeEma21 !== null ? formatPrice(activeEma21, decimals) : '—'}
-            </span>
-            <span className="text-amber-400">
-              EMA50 {activeEma50 !== null ? formatPrice(activeEma50, decimals) : '—'}
-            </span>
-            {activeEma200 !== null && (
-              <span className="text-violet-400">
-                EMA200 {formatPrice(activeEma200, decimals)}
+            {activeCandle.volume > 0 && (
+              <span className="hidden sm:inline">
+                Vol <span className="text-slate-200">{formatCompactNumber(activeCandle.volume)}</span>
               </span>
             )}
           </>
         )}
         {activeRsi !== null && (
-          <span className="text-slate-300">RSI {activeRsi.toFixed(1)}</span>
+          <span className="hidden md:inline text-slate-400">
+            Strength {activeRsi.toFixed(0)}/100
+          </span>
         )}
         {activeMarker && (
           <span
@@ -833,8 +819,7 @@ export function MarketChart({
               activeMarker.action === 'LONG' ? 'text-emerald-400 font-semibold' : 'text-rose-400 font-semibold'
             }
           >
-            {activeMarker.action} signal ({activeMarker.score > 0 ? '+' : ''}
-            {activeMarker.score})
+            {activeMarker.action === 'LONG' ? 'Buy signal' : 'Sell signal'}
           </span>
         )}
       </div>

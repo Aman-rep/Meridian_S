@@ -79,6 +79,12 @@ export function MarketCatalystsCard({
     data.newsSentimentScore,
     data.macroRegime,
   );
+  const alignmentText =
+    alignment.label === 'Aligned'
+      ? 'Matches chart'
+      : alignment.label === 'Divergent'
+        ? 'Against chart'
+        : 'Mixed';
   const alignmentClass =
     alignment.label === 'Aligned'
       ? 'text-emerald-400'
@@ -86,6 +92,12 @@ export function MarketCatalystsCard({
         ? 'text-rose-400'
         : 'text-slate-200';
 
+  const regimeLabel =
+    data.macroRegime === 'Risk-On'
+      ? 'Optimistic'
+      : data.macroRegime === 'Risk-Off'
+        ? 'Cautious'
+        : 'Steady';
   const regimeClass =
     data.macroRegime === 'Risk-On'
       ? 'text-emerald-400'
@@ -101,12 +113,12 @@ export function MarketCatalystsCard({
   return (
     <section
       className="bg-[#111720] border border-[#1E2733] rounded-lg overflow-hidden"
-      aria-label="News and macro catalysts"
+      aria-label="News and market mood"
     >
       <div className="px-5 py-3.5 border-b border-[#1E2733] flex flex-wrap items-center justify-between gap-2">
         <div>
           <h3 className="text-sm font-semibold text-slate-100">
-            News & Macro Catalysts
+            Market News &amp; Mood
           </h3>
           <p className="text-xs text-slate-400 mt-0.5">{alignment.detail}</p>
         </div>
@@ -115,55 +127,55 @@ export function MarketCatalystsCard({
           onClick={onOpenFullView}
           className="inline-flex items-center gap-1 text-xs font-medium text-blue-400 hover:text-blue-300 whitespace-nowrap shrink-0"
         >
-          <span>Full news & macro feed</span>
+          <span>See all news</span>
           <ArrowUpRight className="w-3.5 h-3.5" aria-hidden="true" />
         </button>
       </div>
 
-      {/* 4-column summary strip */}
+      {/* 4-column plain summary strip */}
       <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#1A2330] border-b border-[#1E2733]">
         <div className="px-5 py-3">
-          <div className="text-[11px] text-slate-500">News Sentiment</div>
-          <div className={`mt-1 text-sm font-semibold font-mono tabular-nums ${sentimentColor(data.newsSentimentLabel)}`}>
-            {sentimentLabel(data.newsSentimentLabel)} ({data.newsSentimentScore >= 0 ? '+' : ''}
-            {data.newsSentimentScore})
+          <div className="text-[11px] text-slate-500">News Mood</div>
+          <div className={`mt-1 text-sm font-semibold ${sentimentColor(data.newsSentimentLabel)}`}>
+            {sentimentLabel(data.newsSentimentLabel)}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
-            {data.bullishCount} bull · {data.bearishCount} bear · {data.highImpactCount} high-impact
+            {data.bullishCount} positive · {data.bearishCount} negative
           </div>
         </div>
 
         <div className="px-5 py-3">
-          <div className="text-[11px] text-slate-500">Macro Regime</div>
+          <div className="text-[11px] text-slate-500">Overall Market</div>
           <div className={`mt-1 text-sm font-semibold ${regimeClass}`}>
-            {data.macroRegime}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-0.5 font-mono tabular-nums">
-            Score {data.macroScore >= 0 ? '+' : ''}
-            {data.macroScore} / ±100
-          </div>
-        </div>
-
-        <div className="px-5 py-3">
-          <div className="text-[11px] text-slate-500">Fear & Greed Index</div>
-          <div className="mt-1 text-sm font-semibold font-mono tabular-nums text-slate-100">
-            {data.fearGreed ? `${data.fearGreed.value} · ${data.fearGreed.classification}` : '—'}
-          </div>
-          <div className="text-[11px] text-slate-500 mt-0.5">Crypto market sentiment</div>
-        </div>
-
-        <div className="px-5 py-3">
-          <div className="text-[11px] text-slate-500">Signal Alignment</div>
-          <div className={`mt-1 text-sm font-semibold ${alignmentClass}`}>
-            {alignment.label}
+            {regimeLabel}
           </div>
           <div className="text-[11px] text-slate-500 mt-0.5">
-            vs. {technicalAction === 'NEUTRAL' ? 'Neutral' : technicalAction} chart call
+            Based on bonds, gold &amp; dollar
+          </div>
+        </div>
+
+        <div className="px-5 py-3">
+          <div className="text-[11px] text-slate-500">Fear &amp; Greed</div>
+          <div className="mt-1 text-sm font-semibold font-mono tabular-nums text-slate-100">
+            {data.fearGreed ? `${data.fearGreed.value} / 100` : '—'}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            {data.fearGreed ? data.fearGreed.classification : 'Crypto mood gauge'}
+          </div>
+        </div>
+
+        <div className="px-5 py-3">
+          <div className="text-[11px] text-slate-500">News vs. Chart</div>
+          <div className={`mt-1 text-sm font-semibold ${alignmentClass}`}>
+            {alignmentText}
+          </div>
+          <div className="text-[11px] text-slate-500 mt-0.5">
+            Chart says {technicalAction === 'LONG' ? 'Buy' : technicalAction === 'SHORT' ? 'Sell' : 'Wait'}
           </div>
         </div>
       </div>
 
-      {/* Macro Drivers quick strip */}
+      {/* Key market drivers */}
       {data.macroDrivers.length > 0 && (
         <div className="grid grid-cols-2 lg:grid-cols-4 divide-y lg:divide-y-0 lg:divide-x divide-[#1A2330] border-b border-[#1E2733] bg-[#0E131B]">
           {data.macroDrivers.map((d) => (
@@ -171,7 +183,7 @@ export function MarketCatalystsCard({
               <div className="min-w-0">
                 <div className="text-[11px] text-slate-400 truncate">{d.name}</div>
                 <div className={`text-[11px] ${driverSignalClass(d.signal)}`}>
-                  {d.signal === 'HEADWIND' ? 'Headwind' : d.signal === 'TAILWIND' ? 'Tailwind' : 'Neutral'}
+                  {d.signal === 'HEADWIND' ? 'Hurts prices' : d.signal === 'TAILWIND' ? 'Helps prices' : 'Neutral'}
                 </div>
               </div>
               <div className="text-right font-mono tabular-nums shrink-0">
@@ -206,14 +218,6 @@ export function MarketCatalystsCard({
                     {sentimentLabel(item.sentiment)}
                   </span>
                   <span aria-hidden="true">·</span>
-                  <span>{item.category}</span>
-                  {item.impact === 'HIGH' && (
-                    <>
-                      <span aria-hidden="true">·</span>
-                      <span className="text-amber-400">High impact</span>
-                    </>
-                  )}
-                  <span aria-hidden="true">·</span>
                   <span>{item.publisher}</span>
                   <span aria-hidden="true">·</span>
                   <span>{formatRelativeTime(item.publishedAt)}</span>
@@ -228,7 +232,7 @@ export function MarketCatalystsCard({
         </div>
       ) : (
         <div className="px-5 py-6 text-xs text-slate-500">
-          No recent headlines returned for {data.displaySymbol}.
+          No recent headlines found for {data.displaySymbol}.
         </div>
       )}
     </section>

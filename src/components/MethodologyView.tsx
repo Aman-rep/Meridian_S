@@ -1,10 +1,11 @@
 import { useEffect, useState } from 'react';
+import { ChevronDown, ChevronUp } from 'lucide-react';
 import { getSourceDisplayName } from '../lib/markets';
-import { STRATEGY_PRESETS } from '../lib/signals';
 import { ProviderStatusResponse } from '../lib/types';
 
 export function MethodologyView() {
   const [providerStatus, setProviderStatus] = useState<ProviderStatusResponse | null>(null);
+  const [showProviders, setShowProviders] = useState(false);
 
   useEffect(() => {
     let active = true;
@@ -21,209 +22,103 @@ export function MethodologyView() {
     };
   }, []);
 
-  const factors = [
+  const steps = [
     {
-      name: 'Trend Alignment',
-      balanced: '28%',
-      formula: 'EMA(9) vs EMA(21), EMA(21) vs EMA(50), Price vs EMA(200), and EMA(21) slope',
-      rule: 'Bullish when moving averages stack upward with positive slope; scales smoothly through zero normalized by ATR so flat chop remains neutral.',
+      title: '1. Clear Buy, Sell, or Wait Signals',
+      body: 'Every signal checks six things on the live price chart: overall trend, buying strength, momentum shifts, price stretch, trading volume, and nearby support or resistance. When most agree, you get a Buy or Sell signal. When they conflict, it tells you to Wait.',
     },
     {
-      name: 'RSI Momentum (14)',
-      balanced: '18%',
-      formula: "Wilder's smoothed 14-period Relative Strength Index",
-      rule: 'In Balanced and Trend modes, readings 50–66 support bullish continuation while >74 warns of pullback risk. In Mean Reversion mode, <30 favors Long reversals and >70 favors Short reversals.',
+      title: '2. Best Win-Rate Stop Loss & Take Profit',
+      body: 'Instead of guessing where to exit, Meridian Signal tests dozens of stop-loss and profit-target distances against recent history on that chart and highlights the pair with the highest past success rate.',
     },
     {
-      name: 'MACD Impulse (12/26/9)',
-      balanced: '20%',
-      formula: 'EMA(12) − EMA(26) line, EMA(9) signal, and histogram acceleration',
-      rule: 'Detects fresh signal-line crossovers and ATR-normalized histogram expansion to confirm directional momentum shifts.',
-    },
-    {
-      name: 'Bollinger Position (%B)',
-      balanced: '12%',
-      formula: 'SMA(20) ± 2 × standard deviation envelope',
-      rule: 'Flags statistical discount near the lower band and overextension above the upper band.',
-    },
-    {
-      name: 'Volume Confirmation',
-      balanced: '10%',
-      formula: 'Current bar volume divided by 20-bar volume SMA',
-      rule: 'High relative volume (>1.5x) amplifies conviction in the bar direction. Automatically re-normalized if an instrument reports no volume (such as spot FX).',
-    },
-    {
-      name: 'Pivot Structure',
-      balanced: '12%',
-      formula: 'Clustered swing-high and swing-low pivots over the prior 90 bars',
-      rule: 'Rewards entering Long near swing support and Short near overhead resistance to improve asymmetry.',
+      title: '3. Free Exness MT5 Connection & Tiny-Risk Auto-Trade',
+      body: 'You can connect your Exness MetaTrader 5 app for free without entering any broker password. Optional Auto-Trade risks just 0.01% to 0.50% per trade and automatically pauses for the day if a small daily loss limit is reached.',
     },
   ];
 
   return (
-    <div className="max-w-4xl mx-auto px-4 sm:px-6 py-8 space-y-8">
+    <div className="max-w-3xl mx-auto px-4 sm:px-6 py-8 space-y-6">
       <div>
         <h1 className="text-2xl font-semibold tracking-tight text-slate-100">
-          Signal Methodology & Data Sources
+          How Meridian Signal Works
         </h1>
-        <p className="mt-2 text-sm text-slate-400 leading-relaxed max-w-2xl">
-          Every Long, Short, and Neutral call in Meridian Signal is produced deterministically from live OHLCV market candles—no black-box scores and no lookahead bias.
+        <p className="mt-1.5 text-sm text-slate-400 leading-relaxed">
+          Plain-English guide to reading signals, managing risk, and connecting your MT5 account.
         </p>
       </div>
 
-      {/* Live Market Data Provider Router Status */}
-      <section className="space-y-3">
-        <div className="flex flex-wrap items-baseline justify-between gap-2">
-          <h2 className="text-base font-semibold text-slate-100">1. Live Market Data Routing</h2>
-          {providerStatus && (
-            <span className="text-xs text-slate-400">
-              Equities primary:{' '}
-              <span className="text-slate-200 font-medium">
-                {getSourceDisplayName(providerStatus.activeEquitiesPrimary)}
-              </span>
-              <span aria-hidden="true"> · </span>
-              Crypto primary:{' '}
-              <span className="text-slate-200 font-medium">
-                {getSourceDisplayName(providerStatus.activeCryptoPrimary)}
-              </span>
-            </span>
-          )}
-        </div>
+      {/* 3 Simple Steps */}
+      <section className="bg-[#111720] border border-[#1E2733] rounded-lg divide-y divide-[#1A2330]">
+        {steps.map((step) => (
+          <div key={step.title} className="p-5 space-y-1.5">
+            <h2 className="text-sm font-semibold text-slate-100">{step.title}</h2>
+            <p className="text-xs text-slate-300 leading-relaxed">{step.body}</p>
+          </div>
+        ))}
+      </section>
 
-        <div className="bg-[#111720] border border-[#1E2733] rounded-lg overflow-hidden">
-          <div className="overflow-x-auto">
+      {/* Collapsible Live Data Sources */}
+      <section className="bg-[#111720] border border-[#1E2733] rounded-lg overflow-hidden">
+        <button
+          type="button"
+          onClick={() => setShowProviders((v) => !v)}
+          aria-expanded={showProviders}
+          className="w-full px-5 py-3.5 flex items-center justify-between gap-2 text-left hover:bg-[#141B26] transition-colors"
+        >
+          <div>
+            <div className="text-sm font-semibold text-slate-100">Live Market Data Connections</div>
+            {providerStatus && (
+              <div className="text-xs text-slate-400 mt-0.5">
+                Stocks: {getSourceDisplayName(providerStatus.activeEquitiesPrimary)} · Crypto:{' '}
+                {getSourceDisplayName(providerStatus.activeCryptoPrimary)}
+              </div>
+            )}
+          </div>
+          {showProviders ? (
+            <ChevronUp className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+          ) : (
+            <ChevronDown className="w-4 h-4 text-slate-400 shrink-0" aria-hidden="true" />
+          )}
+        </button>
+
+        {showProviders && (
+          <div className="border-t border-[#1E2733] overflow-x-auto">
             <table className="w-full text-left border-collapse text-xs">
               <thead>
                 <tr className="border-b border-[#1A2330] text-[11px] font-medium text-slate-500">
-                  <th className="py-2.5 px-4">Provider</th>
-                  <th className="py-2.5 px-3">Tier</th>
-                  <th className="py-2.5 px-3">Coverage</th>
+                  <th className="py-2.5 px-5">Data Feed</th>
+                  <th className="py-2.5 px-3">Markets</th>
                   <th className="py-2.5 px-3">Status</th>
-                  <th className="py-2.5 px-4 hidden sm:table-cell">Details</th>
                 </tr>
               </thead>
               <tbody className="divide-y divide-[#18202C]">
                 {(providerStatus?.providers ?? []).map((p) => (
-                  <tr key={p.id} className="hover:bg-[#141B26] transition-colors">
-                    <td className="py-3 px-4 font-medium text-slate-100 whitespace-nowrap">
+                  <tr key={p.id}>
+                    <td className="py-3 px-5 font-medium text-slate-100 whitespace-nowrap">
                       {p.name}
                     </td>
-                    <td className="py-3 px-3 text-slate-400 whitespace-nowrap">{p.tier}</td>
                     <td className="py-3 px-3 text-slate-300 whitespace-nowrap">
                       {p.assetCoverage}
                     </td>
                     <td
                       className={`py-3 px-3 font-medium whitespace-nowrap ${
-                        p.configured ? 'text-emerald-400' : 'text-slate-400'
+                        p.configured ? 'text-emerald-400' : 'text-slate-500'
                       }`}
                     >
-                      {p.configured ? 'Active' : 'Not configured'}
-                    </td>
-                    <td className="py-3 px-4 text-slate-400 hidden sm:table-cell leading-relaxed">
-                      {p.note}
+                      {p.configured ? 'Active' : 'Standby'}
                     </td>
                   </tr>
                 ))}
-                {!providerStatus && (
-                  <tr>
-                    <td colSpan={5} className="py-6 px-4 text-slate-500 text-center">
-                      Checking configured server-side data providers…
-                    </td>
-                  </tr>
-                )}
               </tbody>
             </table>
           </div>
-          <div className="px-4 py-3 border-t border-[#1A2330] text-[11px] text-slate-400 leading-relaxed">
-            API keys stay exclusively in server environment variables (<span className="font-mono text-slate-300">ALPACA_API_KEY</span>, <span className="font-mono text-slate-300">ALPACA_API_SECRET</span>, <span className="font-mono text-slate-300">POLYGON_API_KEY</span>) and are never sent to the browser. When unset, the router uses free keyless feeds automatically.
-          </div>
-        </div>
+        )}
       </section>
 
-      {/* Entry Decision Rules */}
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-100">2. Decision Thresholds</h2>
-        <div className="bg-[#111720] border border-[#1E2733] rounded-lg divide-y divide-[#1A2330] text-sm">
-          <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span className="font-medium text-emerald-400">Strong Long</span>
-            <span className="font-mono tabular-nums text-xs text-slate-300">
-              Confluence score ≥ +50 (Balanced) · ≥ +52 (Trend) · ≥ +46 (Mean Reversion)
-            </span>
-          </div>
-          <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span className="font-medium text-emerald-300">Moderate Long</span>
-            <span className="font-mono tabular-nums text-xs text-slate-300">
-              Confluence score between +entry threshold and strong threshold
-            </span>
-          </div>
-          <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span className="font-medium text-slate-300">Neutral (Stand Aside)</span>
-            <span className="font-mono tabular-nums text-xs text-slate-300">
-              Score between -{STRATEGY_PRESETS.balanced.entryThreshold - 1} and +
-              {STRATEGY_PRESETS.balanced.entryThreshold - 1}
-            </span>
-          </div>
-          <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span className="font-medium text-rose-300">Moderate Short</span>
-            <span className="font-mono tabular-nums text-xs text-slate-300">
-              Confluence score between -entry threshold and -strong threshold
-            </span>
-          </div>
-          <div className="px-5 py-3.5 flex flex-col sm:flex-row sm:items-center justify-between gap-2">
-            <span className="font-medium text-rose-400">Strong Short</span>
-            <span className="font-mono tabular-nums text-xs text-slate-300">
-              Confluence score ≤ -50 (Balanced) · ≤ -52 (Trend) · ≤ -46 (Mean Reversion)
-            </span>
-          </div>
-        </div>
-      </section>
-
-      {/* Factor Weights */}
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-100">3. Six-Factor Technical Model</h2>
-        <div className="bg-[#111720] border border-[#1E2733] rounded-lg divide-y divide-[#1A2330]">
-          {factors.map((f) => (
-            <div key={f.name} className="p-5 space-y-1.5">
-              <div className="flex items-center justify-between gap-4">
-                <h3 className="text-sm font-semibold text-slate-100">{f.name}</h3>
-                <span className="text-xs font-mono tabular-nums text-slate-400">
-                  Balanced weight {f.balanced}
-                </span>
-              </div>
-              <div className="text-xs font-mono text-sky-400/90">{f.formula}</div>
-              <p className="text-xs text-slate-400 leading-relaxed">{f.rule}</p>
-            </div>
-          ))}
-        </div>
-      </section>
-
-      {/* Risk & Execution Geometry */}
-      <section className="space-y-3">
-        <h2 className="text-base font-semibold text-slate-100">
-          4. Stop-Loss, Take-Profit & Position Sizing
-        </h2>
-        <div className="bg-[#111720] border border-[#1E2733] rounded-lg p-5 space-y-3 text-xs text-slate-300 leading-relaxed">
-          <p>
-            <strong className="text-slate-100">Volatility-adjusted stops:</strong> Initial stop-loss distance starts at <span className="font-mono">ATR(14) × preset multiplier</span> (1.5x Balanced, 1.8x Trend, 1.35x Mean Reversion) and anchors behind the nearest swing pivot if it sits within a reasonable 0.9–2.6× ATR window.
-          </p>
-          <p>
-            <strong className="text-slate-100">Asymmetric R-multiple targets:</strong> Take Profit 1 is placed at <span className="font-mono">1.5R</span>, Take Profit 2 at <span className="font-mono">2.5R</span>, and Take Profit 3 at <span className="font-mono">3.5R</span> relative to initial stop risk.
-          </p>
-          <p>
-            <strong className="text-slate-100">Conservative backtest assumptions:</strong> If both stop-loss and take-profit occur inside the same candle, the simulator assumes the stop-loss triggered first. Commission fees are deducted on both entry and exit.
-          </p>
-        </div>
-      </section>
-
-      {/* Disclaimer */}
-      <section className="pt-4 border-t border-[#1E2733] space-y-2 text-xs text-slate-500 leading-relaxed">
-        <p>
-          <strong className="text-slate-400">Note on legacy APIs:</strong> IEX Cloud shut down on August 31, 2024, and Polygon.io rebranded to Massive. For cloud web apps, Alpaca Markets (free Basic tier) or Massive are stronger choices than Interactive Brokers, which requires a local gateway daemon.
-        </p>
-        <p>
-          <strong className="text-slate-400">Disclaimer:</strong> Meridian Signal provides quantitative technical analysis for informational and educational research only. It does not constitute financial, investment, or trading advice. Always verify live broker execution prices and manage risk carefully.
-        </p>
-      </section>
+      <p className="text-xs text-slate-500 leading-relaxed">
+        All signals and backtests are for informational research only and do not guarantee future results. Always verify trade sizes and stop-loss levels before executing live orders.
+      </p>
     </div>
   );
 }
